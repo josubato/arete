@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -511,33 +511,114 @@ def sync_status(db: Session = Depends(get_db)):
         "activities_count": r.activities_count,
         "age_minutes": age_min,
         "requested": r.requested_at is not None,
+        "requested_at": iso(r.requested_at),
+        "requested_from": iso(r.requested_from),
+        "requested_to": iso(r.requested_to),
+        "requested_only_missing": bool(r.requested_only_missing),
         "running": running,
+        "run_from": iso(r.run_from),
+        "run_to": iso(r.run_to),
     }
 
 
 @router.post("/sync/request")
-def sync_request(db: Session = Depends(get_db)):
+def sync_request(date_from: date | None = None, date_to: date | None = None,
+                 only_missing: bool = False, db: Session = Depends(get_db)):
     """
     Zglasza chec synchronizacji. Nie pobiera danych sam - tylko zostawia
-    znacznik, ktory demon na hoście podejmuje przy najblizszym sprawdzeniu
-    (domyslnie w ciagu minuty).
+    znacznik, ktory demon podejmuje przy najblizszym sprawdzeniu (w ciagu
+    minuty). Bez zakresu demon bierze ostatnie dni; z `only_missing` pobiera
+    metryki tylko dla dni, ktorych w bazie brakuje albo sa niepelne.
     """
+    today = local_today()
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Data poczatkowa jest pozniejsza niz koncowa")
+    if (date_from and date_from > today) or (date_to and date_to > today):
+        raise HTTPException(422, "Nie da sie pobrac danych z przyszlosci")
+
     r = _sync_row(db)
     r.requested_at = utcnow()
+    r.requested_from = date_from
+    r.requested_to = (date_to or today) if date_from else None
+    r.requested_only_missing = only_missing
     db.commit()
     return {"ok": True, "requested_at": r.requested_at.isoformat()}
+
+
+@router.get("/sync/coverage")
+def sync_coverage(days: int = 120, date_from: date | None = None,
+                  date_to: date | None = None, db: Session = Depends(get_db)):
+    """
+    Ktore dni maja juz dane w bazie - zeby nie pobierac drugi raz tego samego.
+    Metryki: "full" (sen + HRV + tetno spoczynkowe), "partial" (cos jest,
+    ale czegos brakuje - np. dzisiejszy dzien przed noca albo noc bez zegarka),
+    "none". Aktywnosci: liczba wykonanych treningow (bez zaplanowanych).
+    """
+    from datetime import timedelta
+    end = date_to or local_today()
+    start = date_from or end - timedelta(days=days - 1)
+
+    metrics = {m.date: m for m in db.execute(
+        select(DailyMetrics).where(DailyMetrics.date >= start, DailyMetrics.date <= end)
+    ).scalars().all()}
+    acts: dict = {}
+    for w in db.execute(
+        select(Workout.date).where(Workout.date >= start, Workout.date <= end,
+                                   Workout.planned.is_(False))
+    ).scalars().all():
+        acts[w] = acts.get(w, 0) + 1
+
+    out = []
+    d = start
+    while d <= end:
+        m = metrics.get(d)
+        if m is None:
+            state = "none"
+        elif m.sleep_hours and m.hrv_overnight_ms and m.rhr:
+            state = "full"
+        else:
+            state = "partial"
+        out.append({"date": d.isoformat(), "metrics": state, "activities": acts.get(d, 0)})
+        d += timedelta(days=1)
+
+    counts = {k: sum(1 for x in out if x["metrics"] == k) for k in ("full", "partial", "none")}
+    return {"from": start.isoformat(), "to": end.isoformat(), "days": out, "summary": counts}
+
+
+@router.get("/sync/log")
+def sync_log(db: Session = Depends(get_db)):
+    """Log biezacego albo ostatniego przebiegu synchronizacji."""
+    r = _sync_row(db)
+    return {"log": r.last_log or "", "running": r.running_since is not None,
+            "run_from": r.run_from.isoformat() if r.run_from else None,
+            "run_to": r.run_to.isoformat() if r.run_to else None}
+
+
+SYNC_LOG_MAX = 60_000   # znakow; trzymamy ogon, pelna historia jest w plikach demona
+
+
+@router.post("/sync/log")
+def sync_log_append(lines: str = Body(..., embed=True), db: Session = Depends(get_db)):
+    """Demon dosyla tu kolejne linie logu w trakcie przebiegu."""
+    r = _sync_row(db)
+    r.last_log = ((r.last_log or "") + lines)[-SYNC_LOG_MAX:]
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/sync/report")
 def sync_report(status: str, message: str | None = None,
                 metrics_days: int | None = None, activities: int | None = None,
-                running: bool = False, db: Session = Depends(get_db)):
+                running: bool = False, date_from: date | None = None,
+                date_to: date | None = None, db: Session = Depends(get_db)):
     """Demon zglasza tu przebieg synchronizacji."""
     r = _sync_row(db)
     now = utcnow()
 
     if running:
         r.running_since = now
+        r.run_from, r.run_to = date_from, date_to
+        r.last_log = ""
         db.commit()
         return {"ok": True, "running": True}
 
@@ -548,6 +629,8 @@ def sync_report(status: str, message: str | None = None,
     started = r.running_since
     if r.requested_at and (started is None or r.requested_at <= started):
         r.requested_at = None
+        r.requested_from = r.requested_to = None
+        r.requested_only_missing = False
 
     r.running_since = None
     r.last_run_at = now

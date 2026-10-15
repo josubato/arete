@@ -159,9 +159,14 @@ def build_day_list() -> list[date]:
     garmin_sync.py 2026-08-20         -> ten jeden dzien
     garmin_sync.py --days 120         -> ostatnie 120 dni (od najstarszego)
     garmin_sync.py --from 2026-05-01 --to 2026-05-31
+    garmin_sync.py --dates 2026-09-02,2026-09-05   -> konkretne dni (demon: tylko brakujace)
     """
     args = sys.argv[1:]
     today = date.today()
+
+    if "--dates" in args:
+        raw = args[args.index("--dates") + 1]
+        return sorted(date.fromisoformat(d) for d in raw.split(",") if d.strip())
 
     if "--days" in args:
         n = int(args[args.index("--days") + 1])
@@ -183,11 +188,14 @@ def main():
     days = build_day_list()
     delay = float(os.getenv("ARETE_SYNC_DELAY", "2.5"))
 
+    # pytanie tylko przy recznym uruchomieniu w terminalu - demon nie ma
+    # klawiatury i input() konczylby sie bledem
+    ask = sys.stdin.isatty() and "--yes" not in sys.argv
     if len(days) > 10:
         est = len(days) * (delay + 1.5) / 60
         print(f"Do pobrania: {len(days)} dni ({days[0]} -> {days[-1]}).")
         print(f"Pauza {delay}s miedzy dniami, szacowany czas ~{est:.0f} min.")
-        if input("Kontynuowac? [t/N] ").strip().lower() not in ("t", "y", "tak"):
+        if ask and input("Kontynuowac? [t/N] ").strip().lower() not in ("t", "y", "tak"):
             sys.exit("Przerwano.")
 
     client = get_client()

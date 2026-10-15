@@ -1,63 +1,30 @@
 # Arete
 
-Codzienna decyzja treningowa oparta na danych z Garmina. Redukcja + polmaraton + silownia,
-z adaptacja pod grafik 3-zmianowy.
+Codzienna decyzja treningowa oparta na danych z Garmina: co dziś trenować,
+a kiedy odpuścić. Redukcja + maraton + siłownia, z adaptacją pod grafik
+3-zmianowy.
 
-> Dokument techniczny: `docs/` (wrzuc tu projekt_techniczny_kuba_v1.docx)
+**Pełny opis i instrukcja obsługi: [docs/PRZEWODNIK.md](docs/PRZEWODNIK.md)**
 
-## Struktura
+## Stack
 
-```
-arete/
-├── api/       FastAPI + SQLAlchemy (port 8000)
-├── web/       Next.js dashboard (port 3000)
-├── worker/    garmin_sync.py - pobieranie danych z Garmin Connect
-└── docker-compose.yml
-```
+| Część | Technologia | Port |
+|---|---|---|
+| `api/` | FastAPI, SQLAlchemy, PostgreSQL 16 | 8000 (`/docs` — Swagger) |
+| `web/` | Next.js 15, Tailwind, Recharts | 3000 |
+| `worker/` | Python, `garminconnect` — demon synchronizacji z Garminem | — |
 
-## Uruchomienie (pierwszy raz)
+Wszystko uruchamiane przez `docker compose`.
 
-```bash
-# 1. Konfiguracja sekretow
-cp .env.example .env
-# edytuj .env - wpisz dane Garmina
-
-# 2. Stack (Postgres + API + frontend)
-docker compose up --build
-# API:      http://localhost:8000/docs  (Swagger)
-# Frontend: http://localhost:3000
-
-# 3. Profil startowy (raz)
-curl -X POST http://localhost:8000/api/profile \
-  -H 'Content-Type: application/json' \
-  -d '{"height_cm": 186, "hr_max": 196, "hr_rest": 50, "goal_weight_kg": 80, "race_date": "2026-10-15"}'
-
-# 4. Pierwszy sync z Garmina (lokalnie, poza dockerem)
-cd worker
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python garmin_sync.py          # wczoraj + dzis
-```
-
-Po syncu wejdz na http://localhost:3000 - werdykt dnia powinien byc wyliczony z Twoich danych.
-
-## Reczne wpisywanie danych (bez Garmina)
+## Szybki start
 
 ```bash
-curl -X POST http://localhost:8000/api/metrics -H 'Content-Type: application/json' -d '{
-  "date": "2026-05-25", "sleep_hours": 7.4, "sleep_score": 78,
-  "hrv_overnight_ms": 62, "body_battery_morning": 71, "rhr": 49, "weight_kg": 92.6
-}'
+cp .env.example .env                                   # wpisz dane Garmina
+docker compose up --build -d
+docker compose run --rm worker python garmin_sync.py   # pierwsze logowanie (MFA), raz
 ```
 
-## Grafik zmian
-
-```bash
-curl -X POST http://localhost:8000/api/shifts -H 'Content-Type: application/json' \
-  -d '{"date": "2026-05-27", "shift_type": "night"}'
-```
-
-Dzien po nocce algorytm automatycznie daje regeneracje.
+Strona: <http://localhost:3000> · logi synchronizacji: `docker compose logs -f worker`
 
 ## Testy
 
@@ -68,11 +35,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-## Znane ograniczenia v0.1
+## Dokumentacja
 
-- Tabele tworzone przez `create_all` na starcie API. Przed realnymi danymi historycznymi
-  przechodzimy na Alembic (tydzien 2).
-- Koszyk tygodnia jest na sztywno (faza BASE). Docelowo czytany z `training_plans`.
-- Klucze odpowiedzi z Garmin API w `garmin_sync.py` moga wymagac korekty po pierwszym
-  realnym uruchomieniu - struktura odpowiedzi nieoficjalnego API bywa zmienna.
-- Brak uzasadnien Claude API (dochodzi w tygodniu 3) - na razie werdykt + surowe fakty.
+- [docs/PRZEWODNIK.md](docs/PRZEWODNIK.md) — architektura, obsługa, synchronizacja, logi, rozwiązywanie problemów
+- `docs/projekt_techniczny_kuba_v1.docx` — pierwotny projekt techniczny

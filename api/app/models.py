@@ -265,3 +265,11 @@ class SyncState(Base):
     activities_count: Mapped[int | None]
     requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     running_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # zakres wybrany w przegladarce; puste = domyslne ostatnie dni
+    requested_from: Mapped[date | None] = mapped_column(Date)
+    requested_to: Mapped[date | None] = mapped_column(Date)
+    requested_only_missing: Mapped[bool] = mapped_column(Boolean, default=False)
+    # zakres biezacego / ostatniego przebiegu i jego log (ogon, do podgladu w UI)
+    run_from: Mapped[date | None] = mapped_column(Date)
+    run_to: Mapped[date | None] = mapped_column(Date)
+    last_log: Mapped[str | None] = mapped_column(Text)

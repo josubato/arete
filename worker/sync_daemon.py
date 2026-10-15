@@ -2,24 +2,27 @@
 """
 Arete - demon synchronizacji z Garmin Connect.
 
-Dziala w tle na tej maszynie, na ktorej sa dane logowania do Garmina.
-Robi dwie rzeczy:
+Dziala w tle tam, gdzie sa dane logowania do Garmina (kontener `worker`
+w docker compose albo usluga systemd). Robi dwie rzeczy:
 
   1. Synchronizuje dane wedlug harmonogramu (domyslnie o 7:30 i 21:00)
      i wysyla na zegarek treningi ulozone w Kreatorze.
   2. Sprawdza co minute, czy ktos nie wcisnal przycisku w przegladarce -
-     jesli tak, rusza od razu.
+     jesli tak, rusza od razu, z zakresem dni wybranym na stronie.
 
 Dane logowania zostaja tutaj. API ich nie zna i nigdy nie wykonuje zapytan
 do Garmina - dostaje tylko gotowe wyniki. Dzieki temu kontener z aplikacja
 mozna kiedys wystawic dalej bez wynoszenia hasel.
 
+Logi:
+  - na standardowe wyjscie (docker compose logs -f worker / journalctl),
+  - do pliku logs/sync-RRRR-MM.log,
+  - na biezaco do API, skad czyta je strona glowna ("Pokaz log").
+
 Uruchomienie recznie:
     python sync_daemon.py                  # praca ciagla
     python sync_daemon.py --once           # jeden przebieg i koniec
     python sync_daemon.py --hours 7 21     # wlasny harmonogram
-
-Jako usluga systemd: patrz arete-sync.service obok tego pliku.
 """
 import argparse
 import os
@@ -36,12 +39,42 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(HERE, "..", ".env"))
 
 API_URL = os.getenv("ARETE_API_URL", "http://localhost:8000")
+LOG_DIR = os.getenv("ARETE_LOG_DIR", os.path.join(HERE, "logs"))
 PYTHON = sys.executable                 # ten sam interpreter, czyli venv
 CHECK_EVERY_S = 60                      # jak czesto sprawdzac zgloszenia z UI
+SCRIPT_TIMEOUT_S = 45 * 60
+LOG_PUSH_EVERY_S = 3                    # jak czesto dosylac log do API
+
+_pending_log: list[str] = []
+_last_push = 0.0
 
 
 def log(msg: str) -> None:
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+    line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
+    print(line, flush=True)
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, f"sync-{datetime.now():%Y-%m}.log"),
+                  "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+    _pending_log.append(line + "\n")
+    push_log()
+
+
+def push_log(force: bool = False) -> None:
+    """Dosyla zebrane linie do API co kilka sekund, zeby strona miala log na zywo."""
+    global _last_push
+    if not _pending_log or (not force and time.time() - _last_push < LOG_PUSH_EVERY_S):
+        return
+    chunk = "".join(_pending_log)
+    _pending_log.clear()
+    _last_push = time.time()
+    try:
+        requests.post(f"{API_URL}/api/sync/log", json={"lines": chunk}, timeout=10)
+    except Exception:
+        pass   # log w pliku i na stdout zostaje, strona po prostu go nie zobaczy
 
 
 def report(**kwargs) -> None:
@@ -49,25 +82,37 @@ def report(**kwargs) -> None:
     try:
         requests.post(f"{API_URL}/api/sync/report", params=kwargs, timeout=10)
     except Exception as e:
-        log(f"nie udalo sie zglosic stanu: {str(e)[:80]}")
+        print(f"nie udalo sie zglosic stanu: {str(e)[:80]}", flush=True)
 
 
 def run_script(name: str, args: list[str]) -> tuple[bool, str, str]:
-    """Uruchamia skrypt synchronizacji i zwraca (sukces, ostatnia linia, caly stdout)."""
-    cmd = [PYTHON, os.path.join(HERE, name)] + args
-    try:
-        p = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True,
-                           timeout=45 * 60)
-    except subprocess.TimeoutExpired:
-        return False, f"{name}: przekroczony limit czasu", ""
+    """
+    Uruchamia skrypt synchronizacji, przekazujac kazda linie wyjscia do logu
+    na biezaco. Zwraca (sukces, ostatnia linia, caly stdout).
+    """
+    cmd = [PYTHON, "-u", os.path.join(HERE, name)] + args
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    log(f"$ {name} {' '.join(args)}")
 
-    stdout = (p.stdout or "").strip()
-    out = stdout.splitlines()
-    tail = out[-1] if out else ""
+    p = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+                         errors="replace", env=env)
+    started = time.time()
+    lines: list[str] = []
+    for raw in p.stdout:
+        line = raw.rstrip()
+        if line:
+            lines.append(line)
+            log(f"  {line}")
+        if time.time() - started > SCRIPT_TIMEOUT_S:
+            p.kill()
+            return False, f"{name}: przekroczony limit czasu", "\n".join(lines)
+    p.wait()
+
+    tail = lines[-1] if lines else ""
     if p.returncode != 0:
-        err = (p.stderr or "").strip().splitlines()
-        return False, f"{name}: {(err[-1] if err else tail)[:200]}", stdout
-    return True, tail, stdout
+        return False, f"{name}: {tail[:200]}", "\n".join(lines)
+    return True, tail, "\n".join(lines)
 
 
 def saved_activities(stdout: str) -> int | None:
@@ -76,35 +121,62 @@ def saved_activities(stdout: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def sync_once(days_back: int = 3) -> None:
-    """
-    Jeden przebieg. Domyslnie ostatnie trzy dni - z zapasem, bo Garmin
-    czasem uzupelnia dane z opoznieniem, a zapis jest idempotentny.
-    """
-    log("start synchronizacji")
-    report(status="running", running="true")
+def missing_days(start: date, end: date) -> list[date]:
+    """Dni bez pelnych metryk wedlug API. Dzisiejszy zawsze, bo dopiero sie zapelnia."""
+    r = requests.get(f"{API_URL}/api/sync/coverage",
+                     params={"date_from": start.isoformat(), "date_to": end.isoformat()},
+                     timeout=20)
+    r.raise_for_status()
+    days = [date.fromisoformat(d["date"]) for d in r.json()["days"] if d["metrics"] != "full"]
+    today = date.today()
+    if start <= today <= end and today not in days:
+        days.append(today)
+    return sorted(days)
 
-    start = (date.today() - timedelta(days=days_back - 1)).isoformat()
+
+def sync_once(start: date, end: date, only_missing: bool = False) -> None:
+    """
+    Jeden przebieg dla zakresu dni. Zapis w API jest idempotentny, wiec
+    powtorne pobranie dnia niczego nie dubluje - `only_missing` oszczedza
+    tylko czas i zapytania do Garmina.
+    """
+    report(status="running", running="true",
+           date_from=start.isoformat(), date_to=end.isoformat())
+    log(f"start synchronizacji: {start} -> {end}"
+        + (" (tylko brakujace dni)" if only_missing else ""))
     problems = []
 
-    ok_m, msg_m, _ = run_script("garmin_sync.py", ["--from", start])
-    log(f"metryki: {'ok' if ok_m else 'blad'} - {msg_m}")
+    metric_args = ["--from", start.isoformat(), "--to", end.isoformat(), "--yes"]
+    if only_missing:
+        try:
+            todo = missing_days(start, end)
+            log(f"brakujace lub niepelne dni: {len(todo)} z {(end - start).days + 1}")
+            metric_args = (["--dates", ",".join(d.isoformat() for d in todo), "--yes"]
+                           if todo else [])
+        except Exception as e:
+            log(f"nie udalo sie sprawdzic pokrycia, pobieram caly zakres: {str(e)[:80]}")
+
+    ok_m, msg_m = True, "metryki: nic do pobrania"
+    if metric_args:
+        ok_m, msg_m, _ = run_script("garmin_sync.py", metric_args)
+    log(f"metryki: {'ok' if ok_m else 'BLAD'} - {msg_m}")
     if not ok_m:
         problems.append(msg_m)
 
     time.sleep(3)
 
-    ok_a, msg_a, out_a = run_script("garmin_activities.py", ["--from", start])
-    log(f"aktywnosci: {'ok' if ok_a else 'blad'} - {msg_a}")
+    # lista aktywnosci to jedno zapytanie na caly zakres - zawsze calosc
+    ok_a, msg_a, out_a = run_script("garmin_activities.py",
+                                    ["--from", start.isoformat(), "--to", end.isoformat()])
+    log(f"aktywnosci: {'ok' if ok_a else 'BLAD'} - {msg_a}")
     if not ok_a:
         problems.append(msg_a)
 
     time.sleep(3)
 
-    # treningi ulozone w aplikacji (Kreator) - bez tego czekaly na reczne
-    # uruchomienie garmin_push.py --custom
+    # treningi ulozone w aplikacji (Kreator)
     ok_p, msg_p, _ = run_script("garmin_push.py", ["--custom"])
-    log(f"wysylka z Kreatora: {'ok' if ok_p else 'blad'} - {msg_p}")
+    log(f"wysylka z Kreatora: {'ok' if ok_p else 'BLAD'} - {msg_p}")
     if not ok_p:
         problems.append(msg_p)
 
@@ -115,9 +187,16 @@ def sync_once(days_back: int = 3) -> None:
         log(f"dopasowanie planu nieudane: {str(e)[:80]}")
 
     status = "ok" if not problems else ("partial" if (ok_m or ok_a) else "failed")
-    report(status=status, message=" | ".join(problems)[:400] or msg_m,
-           metrics_days=days_back, activities=saved_activities(out_a))
     log(f"koniec, status: {status}")
+    push_log(force=True)
+    report(status=status, message=" | ".join(problems)[:400] or msg_m,
+           metrics_days=(end - start).days + 1, activities=saved_activities(out_a))
+
+
+def default_range(days_back: int) -> tuple[date, date]:
+    """Domyslnie ostatnie dni - z zapasem, bo Garmin uzupelnia dane z opoznieniem."""
+    today = date.today()
+    return today - timedelta(days=days_back - 1), today
 
 
 def next_scheduled(hours: list[int]) -> datetime:
@@ -129,12 +208,13 @@ def next_scheduled(hours: list[int]) -> datetime:
     return min(today) + timedelta(days=1)
 
 
-def ui_requested() -> bool:
+def ui_request() -> dict | None:
+    """Zgloszenie z przegladarki (z zakresem dni) albo None."""
     try:
-        r = requests.get(f"{API_URL}/api/sync/status", timeout=10)
-        return bool(r.json().get("requested"))
+        s = requests.get(f"{API_URL}/api/sync/status", timeout=10).json()
+        return s if s.get("requested") else None
     except Exception:
-        return False
+        return None
 
 
 def wait_for_api(max_wait_s: int = 300) -> bool:
@@ -164,10 +244,10 @@ def main():
         sys.exit(1)
 
     if args.once:
-        sync_once(args.days)
+        sync_once(*default_range(args.days))
         return
 
-    log(f"demon wystartowal, harmonogram: {args.hours}, "
+    log(f"demon wystartowal, API {API_URL}, harmonogram: {args.hours}, "
         f"zgloszenia z przegladarki sprawdzane co {CHECK_EVERY_S} s")
 
     nxt = next_scheduled(args.hours)
@@ -175,16 +255,23 @@ def main():
 
     while True:
         try:
-            if ui_requested():
+            req = ui_request()
+            if req:
                 log("zgloszenie z przegladarki")
-                sync_once(args.days)
+                if req.get("requested_from"):
+                    start = date.fromisoformat(req["requested_from"])
+                    end = date.fromisoformat(req.get("requested_to") or date.today().isoformat())
+                else:
+                    start, end = default_range(args.days)
+                sync_once(start, end, bool(req.get("requested_only_missing")))
             elif datetime.now() >= nxt:
                 log("synchronizacja z harmonogramu")
-                sync_once(args.days)
+                sync_once(*default_range(args.days))
                 nxt = next_scheduled(args.hours)
                 log(f"nastepna: {nxt:%Y-%m-%d %H:%M}")
         except Exception as e:
             log(f"blad petli: {str(e)[:150]}")
+            push_log(force=True)
             report(status="failed", message=str(e)[:300])
 
         time.sleep(CHECK_EVERY_S)

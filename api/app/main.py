@@ -34,6 +34,12 @@ async def lifespan(app: FastAPI):
         ("body_measurements", "belly_cm", "NUMERIC(5,1)"),
         ("body_measurements", "calf_cm", "NUMERIC(5,1)"),
         ("body_measurements", "notes", "TEXT"),
+        ("sync_state", "requested_from", "DATE"),
+        ("sync_state", "requested_to", "DATE"),
+        ("sync_state", "requested_only_missing", "BOOLEAN DEFAULT FALSE"),
+        ("sync_state", "run_from", "DATE"),
+        ("sync_state", "run_to", "DATE"),
+        ("sync_state", "last_log", "TEXT"),
     ]
     with engine.begin() as conn:
         for table, col, coltype in new_columns:
