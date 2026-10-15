@@ -24,6 +24,7 @@ const LINKS = [
   { href: "/trening", label: "Kreator" },
   { href: "/metryki", label: "Metryki" },
   { href: "/sen", label: "Sen" },
+  { href: "/pomiary", label: "Pomiary" },
   { href: "/kalendarz", label: "Kalendarz" },
   { href: "/slownik", label: "Słownik" },
 ];

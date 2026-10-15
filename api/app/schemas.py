@@ -109,3 +109,27 @@ class CustomWorkoutOut(CustomWorkoutIn):
     id: str | None = None
     pushed_at: str | None = None
     garmin_workout_id: str | None = None
+
+
+class MeasurementIn(BaseModel):
+    date: date
+    weight_kg: float | None = None
+    neck_cm: float | None = None
+    chest_cm: float | None = None
+    arm_cm: float | None = None
+    waist_cm: float | None = None
+    belly_cm: float | None = None
+    hip_cm: float | None = None
+    thigh_cm: float | None = None
+    calf_cm: float | None = None
+    body_fat_pct: float | None = None
+    notes: str | None = None
+
+
+class MeasurementOut(MeasurementIn):
+    model_config = ConfigDict(from_attributes=True)
+    # wyliczane z obwodow i wzrostu (services/measurements.py)
+    est_body_fat_pct: float | None = None
+    fat_mass_kg: float | None = None
+    lean_mass_kg: float | None = None
+    waist_to_height: float | None = None

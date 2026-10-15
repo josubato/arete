@@ -1,15 +1,16 @@
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import (CustomWorkout, DailyMetrics, ShiftSchedule, ShiftType,
-                      SyncState, UserProfile, Workout, WorkoutType)
-from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MetricsIn, MetricsOut,
-                       ProfileIn, ProfileOut, RecommendationOut, ShiftIn,
-                       WorkoutIn, WorkoutOut)
+from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, ShiftSchedule,
+                      ShiftType, SyncState, UserProfile, Workout, WorkoutType)
+from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
+                       MeasurementOut, MetricsIn, MetricsOut, ProfileIn, ProfileOut,
+                       RecommendationOut, ShiftIn, WorkoutIn, WorkoutOut)
 from ..services import decision_engine as engine
 from ..timeutil import local_today, utcnow
 
@@ -71,6 +72,68 @@ def list_metrics(limit: int = 30, db: Session = Depends(get_db)):
         select(DailyMetrics).order_by(DailyMetrics.date.desc()).limit(limit)
     ).scalars().all()
     return list(reversed(rows))
+
+
+# ---------- pomiary ciala ----------
+
+def _measurement_out(row: BodyMeasurement, height_cm: float | None) -> MeasurementOut:
+    from ..services.measurements import derive
+    data = {f: (float(v) if isinstance(v, Decimal) else v)
+            for f in MeasurementIn.model_fields
+            for v in [getattr(row, f)]}
+    return MeasurementOut(**data, **derive(data, height_cm))
+
+
+def _height(db: Session) -> float | None:
+    profile = db.execute(select(UserProfile)).scalars().first()
+    return float(profile.height_cm) if profile and profile.height_cm else None
+
+
+@router.get("/measurements", response_model=list[MeasurementOut])
+def list_measurements(db: Session = Depends(get_db)):
+    rows = db.execute(select(BodyMeasurement).order_by(BodyMeasurement.date)).scalars().all()
+    height = _height(db)
+    return [_measurement_out(r, height) for r in rows]
+
+
+@router.post("/measurements", response_model=MeasurementOut)
+def upsert_measurement(payload: MeasurementIn, db: Session = Depends(get_db)):
+    """
+    Jeden wpis na dzien - zapis z ta sama data zastepuje poprzedni w calosci
+    (formularz wysyla wszystkie pola, wiec puste pole oznacza "nie mierzylem").
+    Waga trafia tez do metryk dziennych, z ktorych silnik liczy bialko.
+    """
+    row = db.execute(
+        select(BodyMeasurement).where(BodyMeasurement.date == payload.date)
+    ).scalars().first()
+    if row is None:
+        row = BodyMeasurement(date=payload.date)
+        db.add(row)
+    for k, v in payload.model_dump(exclude={"date"}).items():
+        setattr(row, k, v)
+
+    if payload.weight_kg is not None:
+        metrics = db.get(DailyMetrics, payload.date)
+        if metrics is None:
+            metrics = DailyMetrics(date=payload.date)
+            db.add(metrics)
+        metrics.weight_kg = payload.weight_kg
+
+    db.commit()
+    db.refresh(row)
+    return _measurement_out(row, _height(db))
+
+
+@router.delete("/measurements/{day}")
+def delete_measurement(day: date, db: Session = Depends(get_db)):
+    row = db.execute(
+        select(BodyMeasurement).where(BodyMeasurement.date == day)
+    ).scalars().first()
+    if row is None:
+        raise HTTPException(404, "Brak pomiaru z tego dnia")
+    db.delete(row)
+    db.commit()
+    return {"deleted": str(day)}
 
 
 # ---------- grafik zmian ----------

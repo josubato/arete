@@ -30,6 +30,10 @@ async def lifespan(app: FastAPI):
         ("daily_metrics", "race_pred_10k_s", "INTEGER"),
         ("daily_metrics", "race_pred_half_s", "INTEGER"),
         ("daily_metrics", "race_pred_marathon_s", "INTEGER"),
+        ("body_measurements", "neck_cm", "NUMERIC(5,1)"),
+        ("body_measurements", "belly_cm", "NUMERIC(5,1)"),
+        ("body_measurements", "calf_cm", "NUMERIC(5,1)"),
+        ("body_measurements", "notes", "TEXT"),
     ]
     with engine.begin() as conn:
         for table, col, coltype in new_columns:

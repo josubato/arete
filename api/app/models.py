@@ -197,17 +197,26 @@ class ShiftSchedule(Base):
 
 
 class BodyMeasurement(Base):
+    """
+    Pomiary ciala wpisywane recznie (strona /pomiary). Jeden wpis na dzien -
+    API nadpisuje wpis z ta sama data. Obwody w cm, mierzone zawsze po tej
+    samej (prawej) stronie.
+    """
     __tablename__ = "body_measurements"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    date: Mapped[date] = mapped_column(Date)
+    date: Mapped[date] = mapped_column(Date, index=True)
     weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 2))
+    neck_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
     chest_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
-    waist_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
     arm_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
-    thigh_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
+    waist_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))    # talia, najwezsze miejsce
+    belly_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))    # brzuch na wysokosci pepka
     hip_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
-    body_fat_pct: Mapped[float | None] = mapped_column(Numeric(4, 1))
+    thigh_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
+    calf_cm: Mapped[float | None] = mapped_column(Numeric(5, 1))
+    body_fat_pct: Mapped[float | None] = mapped_column(Numeric(4, 1))   # z wagi, jesli mierzy
+    notes: Mapped[str | None] = mapped_column(Text)
     photo_front_url: Mapped[str | None] = mapped_column(String(500))
     photo_side_url: Mapped[str | None] = mapped_column(String(500))
     photo_back_url: Mapped[str | None] = mapped_column(String(500))

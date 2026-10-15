@@ -26,6 +26,7 @@ Kolejność:
    | trendy, forma, prognozy | `GET /analytics?days=90` |
    | plan i jego realizacja | `GET /plan` |
    | waga, HRmax, data startu | `GET /profile` |
+   | waga, obwody, skład ciała | `GET /measurements` (szac. % tłuszczu, masa beztłuszczowa) |
 
    Pobieraj przez `curl -s`. Jeśli API nie odpowiada, powiedz o tym wprost
    (pewnie trzeba `docker compose up -d`) i pracuj na tym, co poda Kuba —
