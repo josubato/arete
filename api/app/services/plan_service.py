@@ -1,0 +1,245 @@
+"""
+Import planu treningowego do bazy i sledzenie realizacji.
+
+Sesje planu zapisywane sa jako Workout z planned=True. Wykonane treningi
+(z Garmina) dopasowywane sa do zaplanowanych po dacie i typie, dzieki czemu
+widac realizacje planu, a nie tylko intencje.
+"""
+from datetime import date, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import TrainingPhase, TrainingPlan, Workout, WorkoutType
+from ..timeutil import local_today
+from . import plan_silesia as P
+
+# kategoria sesji planu -> typ treningu w bazie
+KIND_TO_TYPE = {
+    "long": WorkoutType.run,
+    "easy": WorkoutType.run,
+    "mp": WorkoutType.run,
+    "race": WorkoutType.run,
+    "strength_a": WorkoutType.strength,
+    "strength_b": WorkoutType.strength,
+    "mobility": WorkoutType.mobility,
+    "walk": WorkoutType.other,
+    "off": WorkoutType.other,
+}
+
+PHASE_MAP = {
+    "reintrodukcja": TrainingPhase.base,
+    "budowa": TrainingPhase.build,
+    "szczyt": TrainingPhase.peak,
+    "cofniecie": TrainingPhase.recovery,
+    "taper": TrainingPhase.taper,
+    "start": TrainingPhase.taper,
+}
+
+
+def import_plan(db: Session, replace: bool = True) -> dict:
+    """
+    Wgrywa plan do bazy. replace=True usuwa wczesniej zaimportowane sesje
+    planu (tylko planned=True i niewykonane), zeby ponowny import nie
+    duplikowal wpisow. Wykonane treningi nigdy nie sa ruszane.
+    """
+    removed = 0
+    if replace:
+        old = db.execute(
+            select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False))
+        ).scalars().all()
+        for w in old:
+            db.delete(w)
+            removed += 1
+        db.flush()
+
+    created, skipped = 0, 0
+    for iso, kind, title, km, minutes, note in P.SESSIONS:
+        d = date.fromisoformat(iso)
+        if kind == "off":
+            skipped += 1
+            continue
+
+        exists = db.execute(
+            select(Workout).where(Workout.date == d, Workout.planned.is_(True),
+                                  Workout.title == title)
+        ).scalars().first()
+        if exists:
+            skipped += 1
+            continue
+
+        db.add(Workout(
+            date=d,
+            type=KIND_TO_TYPE[kind],
+            planned=True,
+            completed=False,
+            title=title,
+            distance_km=km,
+            duration_min=minutes,
+            notes=note,
+            exercises=[{"plan_kind": kind}],   # znacznik kategorii planu
+        ))
+        created += 1
+
+    # tygodnie planu
+    weeks = 0
+    for start_iso, end_iso, phase, desc in P.WEEKS:
+        ws, we = date.fromisoformat(start_iso), date.fromisoformat(end_iso)
+        row = db.execute(select(TrainingPlan).where(TrainingPlan.week_start == ws)).scalars().first()
+        if row is None:
+            row = TrainingPlan(week_start=ws)
+            db.add(row)
+        row.week_end = we
+        row.phase = PHASE_MAP.get(phase, TrainingPhase.base)
+        row.notes = desc
+
+        week_sessions = [s for s in P.SESSIONS
+                         if ws <= date.fromisoformat(s[0]) <= we]
+        row.target_total_km = sum(s[3] or 0 for s in week_sessions
+                                  if s[1] in ("easy", "long", "mp", "race"))
+        longs = [s[3] or 0 for s in week_sessions if s[1] in ("long", "mp")]
+        row.target_long_run_km = max(longs) if longs else None
+        row.target_strength_sessions = sum(1 for s in week_sessions
+                                           if s[1] in ("strength_a", "strength_b"))
+        weeks += 1
+
+    db.commit()
+    return {"created": created, "skipped": skipped, "removed": removed,
+            "weeks": weeks, "plan": P.PLAN_NAME}
+
+
+def match_completed(db: Session, tolerance_days: int = 1) -> dict:
+    """
+    Dopasowuje wykonane treningi z Garmina do zaplanowanych sesji.
+    Zaplanowany bieg zostaje oznaczony jako wykonany, jesli tego samego dnia
+    (lub w ramach tolerancji) jest trening tego samego typu.
+    """
+    planned = db.execute(
+        select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False))
+        .order_by(Workout.date)
+    ).scalars().all()
+
+    done = db.execute(
+        select(Workout).where(Workout.planned.is_(False), Workout.completed.is_(True))
+    ).scalars().all()
+
+    used: set = set()
+    matched = 0
+    for p in planned:
+        if p.date > local_today():
+            continue
+        for a in done:
+            if a.id in used or a.type != p.type:
+                continue
+            if abs((a.date - p.date).days) <= tolerance_days:
+                p.completed = True
+                used.add(a.id)
+                matched += 1
+                break
+    db.commit()
+    return {"matched": matched}
+
+
+def plan_status(db: Session) -> dict:
+    """Stan realizacji planu: biezacy tydzien, postep, dni do startu."""
+    today = local_today()
+
+    sessions = db.execute(
+        select(Workout).where(Workout.planned.is_(True)).order_by(Workout.date)
+    ).scalars().all()
+    if not sessions:
+        return {"imported": False}
+
+    def kind_of(w: Workout) -> str:
+        if w.exercises and isinstance(w.exercises, list) and w.exercises:
+            return w.exercises[0].get("plan_kind", "easy")
+        return "easy"
+
+    # biezacy tydzien planu
+    current_week = None
+    for start_iso, end_iso, phase, desc in P.WEEKS:
+        ws, we = date.fromisoformat(start_iso), date.fromisoformat(end_iso)
+        if ws <= today <= we:
+            current_week = {"start": start_iso, "end": end_iso, "phase": phase, "desc": desc}
+            break
+
+    week_sessions = []
+    if current_week:
+        ws = date.fromisoformat(current_week["start"])
+        we = date.fromisoformat(current_week["end"])
+        for w in sessions:
+            if ws <= w.date <= we:
+                week_sessions.append({
+                    "date": w.date.isoformat(),
+                    "kind": kind_of(w),
+                    "title": w.title,
+                    "distance_km": float(w.distance_km) if w.distance_km else None,
+                    "duration_min": w.duration_min,
+                    "notes": w.notes,
+                    "completed": w.completed,
+                    "is_today": w.date == today,
+                    "is_past": w.date < today,
+                })
+
+    # progresja dlugich biegow
+    longs = [{"date": w.date.isoformat(),
+              "km": float(w.distance_km) if w.distance_km else None,
+              "title": w.title, "completed": w.completed}
+             for w in sessions if kind_of(w) in ("long", "mp") and w.distance_km]
+
+    past = [w for w in sessions if w.date < today]
+    done = [w for w in past if w.completed]
+
+    return {
+        "imported": True,
+        "name": P.PLAN_NAME,
+        "race_date": P.RACE_DATE.isoformat(),
+        "days_to_race": (P.RACE_DATE - today).days,
+        "goal_time": P.GOAL_TIME,
+        "current_week": current_week,
+        "week_sessions": week_sessions,
+        "long_runs": longs,
+        "compliance": {
+            "planned_so_far": len(past),
+            "completed": len(done),
+            "pct": round(len(done) / len(past) * 100) if past else None,
+        },
+        "zones": {
+            "easy_hr_cap": P.EASY_HR_CAP,
+            "mp_hr": list(P.MP_HR_RANGE),
+            "mp_pace": P.MP_PACE,
+            "easy_pace": P.EASY_PACE,
+        },
+        "rules": P.RULES,
+    }
+
+
+def remaining_from_plan(db: Session, today: date) -> list[str]:
+    """
+    Koszyk na dany tydzien czytany z planu zamiast ze sztywnego szablonu.
+    Zwraca klucze zgodne z silnikiem decyzyjnym.
+    """
+    kind_to_key = {
+        "long": "long_run", "mp": "intensity", "easy": "easy_run",
+        "strength_a": "strength", "strength_b": "strength",
+        "mobility": "mobility", "walk": "mobility", "race": "long_run",
+    }
+
+    week_start = today - timedelta(days=today.weekday())
+    week_end = week_start + timedelta(days=6)
+
+    planned = db.execute(
+        select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False),
+                              Workout.date >= week_start, Workout.date <= week_end)
+        .order_by(Workout.date)
+    ).scalars().all()
+
+    out = []
+    for w in planned:
+        kind = "easy"
+        if w.exercises and isinstance(w.exercises, list) and w.exercises:
+            kind = w.exercises[0].get("plan_kind", "easy")
+        key = kind_to_key.get(kind)
+        if key:
+            out.append(key)
+    return out

@@ -1,0 +1,29 @@
+# Sekrety
+.env
+**/.garth/
+*.pem
+
+# Dane osobiste (zrzuty z Garmina, eksporty metryk zdrowotnych)
+export/
+worker/workout_*.json
+treningi_garmina
+s123
+# stare kopie skryptow sprzed przeniesienia do worker/
+worker/worker/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+.next/
+out/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/

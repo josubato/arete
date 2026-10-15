@@ -1,0 +1,29 @@
+# Usluga synchronizacji Arete z Garmin Connect.
+#
+# Instalacja (podmien SCIEZKA i UZYTKOWNIK):
+#   sudo cp arete-sync.service /etc/systemd/system/
+#   sudo nano /etc/systemd/system/arete-sync.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now arete-sync
+#
+# Podglad:
+#   systemctl status arete-sync
+#   journalctl -u arete-sync -f
+
+[Unit]
+Description=Arete - synchronizacja z Garmin Connect
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=UZYTKOWNIK
+WorkingDirectory=/home/UZYTKOWNIK/arete/worker
+ExecStart=/home/UZYTKOWNIK/arete/worker/.venv/bin/python /home/UZYTKOWNIK/arete/worker/sync_daemon.py
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: arete-db
+    environment:
+      POSTGRES_USER: arete
+      POSTGRES_PASSWORD: arete_dev_password
+      POSTGRES_DB: arete
+    ports:
+      - "5432:5432"
+    volumes:
+      - arete_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arete"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./api
+    container_name: arete-api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://arete:arete_dev_password@db:5432/arete
+    ports:
+      - "0.0.0.0:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./api/app:/code/app   # hot-reload w dev
+
+  web:
+    build: ./web
+    container_name: arete-web
+    # Adresu API nie ustawiamy tutaj: zmienne NEXT_PUBLIC_* sa wkompilowywane
+    # podczas budowania, wiec wpis w tej sekcji nie trafilby do kodu klienta.
+    # Frontend wyznacza adres z hosta, pod ktorym otwarto strone (web/lib/api.ts),
+    # dzieki czemu dziala tak samo z localhost i z adresu w sieci lokalnej.
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  arete_pgdata:

@@ -1,0 +1,111 @@
+from datetime import date
+from pydantic import BaseModel, ConfigDict
+
+
+class ProfileIn(BaseModel):
+    birth_date: date | None = None
+    height_cm: int | None = None
+    hr_max: int = 196
+    hr_rest: int = 50
+    goal_weight_kg: float | None = None
+    weekly_loss_target_kg: float = 0.6
+    target_protein_g_per_kg: float = 2.1
+    race_date: date | None = None
+    race_distance_km: float = 21.1
+
+
+class ProfileOut(ProfileIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MetricsIn(BaseModel):
+    date: date
+    weight_kg: float | None = None
+    sleep_score: int | None = None
+    sleep_hours: float | None = None
+    hrv_overnight_ms: float | None = None
+    body_battery_morning: int | None = None
+    rhr: int | None = None
+    calories_burned_total: int | None = None
+    steps: int | None = None
+    training_status: str | None = None
+    vo2max_running: float | None = None
+    notes: str | None = None
+    race_pred_5k_s: int | None = None
+    race_pred_10k_s: int | None = None
+    race_pred_half_s: int | None = None
+    race_pred_marathon_s: int | None = None
+
+
+class MetricsOut(MetricsIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ShiftIn(BaseModel):
+    date: date
+    shift_type: str  # morning|afternoon|night|day_off|vacation
+    custom_note: str | None = None
+
+
+class RecommendationOut(BaseModel):
+    date: date
+    rest_day: bool
+    workout_label: str
+    red_flags: list[str]
+    degraded_from: str | None
+    targets: dict
+    facts: dict
+
+
+class WorkoutIn(BaseModel):
+    date: date
+    type: str  # run|strength|mobility|other
+    garmin_activity_id: str | None = None
+    title: str | None = None
+    duration_min: int | None = None
+    distance_km: float | None = None
+    avg_hr: int | None = None
+    max_hr: int | None = None
+    avg_pace_min_per_km: float | None = None
+    calories: int | None = None
+    zone_distribution: dict | None = None
+    exercises: list | None = None
+    rpe: int | None = None
+    notes: str | None = None
+    completed: bool = True
+    cadence_spm: float | None = None
+    ground_contact_ms: float | None = None
+    vertical_oscillation_cm: float | None = None
+    vertical_ratio_pct: float | None = None
+    stride_length_m: float | None = None
+    elevation_gain_m: int | None = None
+    aerobic_te: float | None = None
+    anaerobic_te: float | None = None
+
+
+class WorkoutOut(WorkoutIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+
+class CustomExercise(BaseModel):
+    name: str
+    sets: int = 3
+    reps: int = 10
+    rest: int = 90
+    weight_kg: float | None = None
+
+
+class CustomWorkoutIn(BaseModel):
+    name: str
+    sex: str = "male"
+    exercises: list[CustomExercise]
+    notes: str | None = None
+    scheduled_for: date | None = None
+
+
+class CustomWorkoutOut(CustomWorkoutIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: str | None = None
+    pushed_at: str | None = None
+    garmin_workout_id: str | None = None

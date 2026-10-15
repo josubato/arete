@@ -1,0 +1,62 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from . import models  # noqa: F401 - rejestracja modeli
+from .db import Base, engine
+from .routers.core import router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # MVP: create_all na starcie. Przejscie na Alembic w tygodniu 2,
+    # zanim pojawia sie realne dane, ktorych nie chcemy tracic.
+    Base.metadata.create_all(bind=engine)
+
+    # create_all nie dodaje kolumn do tabel, ktore juz istnieja - dokladamy je
+    # recznie. Postgres wspiera ADD COLUMN IF NOT EXISTS, wiec jest idempotentne.
+    from sqlalchemy import text
+    new_columns = [
+        ("workouts", "cadence_spm", "NUMERIC(5,1)"),
+        ("workouts", "ground_contact_ms", "NUMERIC(5,1)"),
+        ("workouts", "vertical_oscillation_cm", "NUMERIC(4,2)"),
+        ("workouts", "vertical_ratio_pct", "NUMERIC(4,2)"),
+        ("workouts", "stride_length_m", "NUMERIC(4,2)"),
+        ("workouts", "elevation_gain_m", "INTEGER"),
+        ("workouts", "aerobic_te", "NUMERIC(3,1)"),
+        ("workouts", "anaerobic_te", "NUMERIC(3,1)"),
+        ("daily_metrics", "race_pred_5k_s", "INTEGER"),
+        ("daily_metrics", "race_pred_10k_s", "INTEGER"),
+        ("daily_metrics", "race_pred_half_s", "INTEGER"),
+        ("daily_metrics", "race_pred_marathon_s", "INTEGER"),
+    ]
+    with engine.begin() as conn:
+        for table, col, coltype in new_columns:
+            conn.execute(text(
+                f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {coltype}"
+            ))
+    yield
+
+
+app = FastAPI(title="Arete API", version="0.1.0", lifespan=lifespan)
+
+# Dopuszczamy localhost oraz adresy z sieci lokalnej (RFC 1918), zeby dalo sie
+# wejsc z telefonu w tej samej sieci WiFi. Zakresy publiczne nie sa wpuszczane -
+# gdyby apka miala kiedys stac w internecie, trzeba tu dopisac konkretna domene
+# i dolozyc uwierzytelnianie, ktorego na razie nie ma.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=(
+        r"^https?://("
+        r"localhost|127\.0\.0\.1|"
+        r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+        r"192\.168\.\d{1,3}\.\d{1,3}|"
+        r"172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+        r")(:\d+)?$"
+    ),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(router, prefix="/api")

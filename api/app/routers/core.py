@@ -1,0 +1,500 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import (CustomWorkout, DailyMetrics, ShiftSchedule, ShiftType,
+                      SyncState, UserProfile, Workout, WorkoutType)
+from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MetricsIn, MetricsOut,
+                       ProfileIn, ProfileOut, RecommendationOut, ShiftIn,
+                       WorkoutIn, WorkoutOut)
+from ..services import decision_engine as engine
+from ..timeutil import local_today, utcnow
+
+router = APIRouter()
+
+
+@router.get("/health")
+def health():
+    return {"status": "ok", "app": "arete-api"}
+
+
+# ---------- profil ----------
+
+@router.get("/profile", response_model=ProfileOut | None)
+def get_profile(db: Session = Depends(get_db)):
+    return db.execute(select(UserProfile)).scalars().first()
+
+
+@router.post("/profile", response_model=ProfileOut)
+def upsert_profile(payload: ProfileIn, db: Session = Depends(get_db)):
+    profile = db.execute(select(UserProfile)).scalars().first()
+    if profile is None:
+        profile = UserProfile()
+        db.add(profile)
+    for k, v in payload.model_dump().items():
+        setattr(profile, k, v)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+# ---------- metryki dzienne ----------
+
+@router.post("/metrics", response_model=MetricsOut)
+def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_db)):
+    row = db.get(DailyMetrics, payload.date)
+    if row is None:
+        row = DailyMetrics(date=payload.date)
+        db.add(row)
+    for k, v in payload.model_dump(exclude={"date"}).items():
+        if v is not None:
+            setattr(row, k, v)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.get("/metrics/{day}", response_model=MetricsOut)
+def get_metrics(day: date, db: Session = Depends(get_db)):
+    row = db.get(DailyMetrics, day)
+    if row is None:
+        raise HTTPException(404, "Brak metryk dla tego dnia")
+    return row
+
+
+@router.get("/metrics", response_model=list[MetricsOut])
+def list_metrics(limit: int = 30, db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(DailyMetrics).order_by(DailyMetrics.date.desc()).limit(limit)
+    ).scalars().all()
+    return list(reversed(rows))
+
+
+# ---------- grafik zmian ----------
+
+@router.post("/shifts")
+def upsert_shift(payload: ShiftIn, db: Session = Depends(get_db)):
+    row = db.get(ShiftSchedule, payload.date)
+    if row is None:
+        row = ShiftSchedule(date=payload.date, shift_type=ShiftType(payload.shift_type))
+        db.add(row)
+    else:
+        row.shift_type = ShiftType(payload.shift_type)
+    row.custom_note = payload.custom_note
+    db.commit()
+    return {"ok": True, "date": str(payload.date), "shift_type": payload.shift_type}
+
+
+# ---------- rekomendacja dnia ----------
+
+@router.get("/recommendation/today", response_model=RecommendationOut)
+def recommendation_today(db: Session = Depends(get_db)):
+    today = local_today()
+
+    # jesli plan jest zaimportowany, koszyk tygodnia pochodzi z niego,
+    # a nie ze sztywnego szablonu w silniku
+    from ..services.plan_service import remaining_from_plan
+    remaining = remaining_from_plan(db, today) or engine.remaining_basket(db, today)
+    decision = engine.decide(engine.build_input(db, today, remaining))
+
+    profile = db.execute(select(UserProfile)).scalars().first()
+    latest_weight = None
+    weights = db.execute(
+        select(DailyMetrics).where(DailyMetrics.weight_kg.is_not(None))
+        .order_by(DailyMetrics.date.desc()).limit(1)
+    ).scalars().first()
+    if weights:
+        latest_weight = float(weights.weight_kg)
+    weight = latest_weight or 93.0
+
+    targets = engine.daily_targets(weight, is_long_run_day=(decision.workout_key == "long_run"))
+
+    return RecommendationOut(
+        date=today,
+        rest_day=decision.rest_day,
+        workout_label=decision.workout_label,
+        red_flags=decision.red_flags,
+        degraded_from=decision.degraded_from,
+        targets=targets,
+        facts=decision.facts,
+    )
+
+
+# ---------- treningi / aktywnosci ----------
+
+@router.post("/workouts", response_model=WorkoutOut)
+def upsert_workout(payload: WorkoutIn, db: Session = Depends(get_db)):
+    """Idempotentne po garmin_activity_id - ponowny sync nie duplikuje."""
+    row = None
+    if payload.garmin_activity_id:
+        row = db.execute(
+            select(Workout).where(Workout.garmin_activity_id == payload.garmin_activity_id)
+        ).scalars().first()
+    if row is None:
+        row = Workout(date=payload.date, type=WorkoutType(payload.type))
+        db.add(row)
+    data = payload.model_dump(exclude={"type"})
+    for k, v in data.items():
+        if v is not None:
+            setattr(row, k, v)
+    row.type = WorkoutType(payload.type)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.get("/workouts", response_model=list[WorkoutOut])
+def list_workouts(limit: int = 200, type: str | None = None, db: Session = Depends(get_db)):
+    q = select(Workout).order_by(Workout.date.desc()).limit(limit)
+    if type:
+        q = select(Workout).where(Workout.type == WorkoutType(type)).order_by(
+            Workout.date.desc()).limit(limit)
+    rows = db.execute(q).scalars().all()
+    return list(reversed(rows))
+
+
+# ---------- analityka ----------
+
+@router.get("/analytics")
+def analytics(days: int = 120, pred_source: str = "runs", db: Session = Depends(get_db)):
+    """
+    Pelny raport metryk. pred_source: "runs" (tylko biegi) albo "all"
+    (wszystkie aktywnosci) - wplywa na korekte formy w historii prognoz.
+    """
+    from ..services.analytics import full_report
+    return full_report(db, days=days, pred_source=pred_source)
+
+
+@router.get("/calendar")
+def calendar(days: int = 120, db: Session = Depends(get_db)):
+    """Dane dzien po dniu: metryki, aktywnosci, zmiana w pracy."""
+    from datetime import timedelta
+    end = local_today()
+    start = end - timedelta(days=days)
+
+    metrics = {m.date: m for m in db.execute(
+        select(DailyMetrics).where(DailyMetrics.date >= start, DailyMetrics.date <= end)
+    ).scalars().all()}
+    shifts = {s.date: s for s in db.execute(
+        select(ShiftSchedule).where(ShiftSchedule.date >= start, ShiftSchedule.date <= end)
+    ).scalars().all()}
+
+    # Rozdzielamy to, co faktycznie wykonane (z Garmina), od tego, co dopiero
+    # zaplanowane przez plan treningowy. Wczesniej kalendarz mieszal jedno
+    # z drugim i sesje z planu wygladaly jak odbyte treningi.
+    acts: dict = {}
+    plans: dict = {}
+    for w in db.execute(
+        select(Workout).where(Workout.date >= start, Workout.date <= end).order_by(Workout.date)
+    ).scalars().all():
+        entry = {
+            "type": w.type.value if hasattr(w.type, "value") else str(w.type),
+            "title": w.title,
+            "distance_km": float(w.distance_km) if w.distance_km else None,
+            "duration_min": w.duration_min,
+            "avg_hr": w.avg_hr,
+            "completed": bool(w.completed),
+            "planned": bool(w.planned),
+        }
+        if w.planned:
+            plans.setdefault(w.date, []).append(entry)
+        else:
+            acts.setdefault(w.date, []).append(entry)
+
+    out = []
+    d = start
+    while d <= end:
+        m = metrics.get(d)
+        s = shifts.get(d)
+        out.append({
+            "date": d.isoformat(),
+            "sleep_hours": float(m.sleep_hours) if m and m.sleep_hours else None,
+            "sleep_score": m.sleep_score if m else None,
+            "hrv": float(m.hrv_overnight_ms) if m and m.hrv_overnight_ms else None,
+            "rhr": m.rhr if m else None,
+            "body_battery": m.body_battery_morning if m else None,
+            "weight_kg": float(m.weight_kg) if m and m.weight_kg else None,
+            "steps": m.steps if m else None,
+            "shift": (s.shift_type.value if hasattr(s.shift_type, "value") else str(s.shift_type)) if s else None,
+            "activities": acts.get(d, []),
+            "planned": plans.get(d, []),
+        })
+        d += timedelta(days=1)
+    return out
+
+
+# ---------- plan treningowy ----------
+
+@router.post("/plan/import")
+def plan_import(replace: bool = True, db: Session = Depends(get_db)):
+    """Wgrywa plan Silesia Marathon do bazy jako sesje zaplanowane."""
+    from ..services.plan_service import import_plan, match_completed
+    result = import_plan(db, replace=replace)
+    result.update(match_completed(db))
+    return result
+
+
+@router.post("/plan/sync")
+def plan_sync(db: Session = Depends(get_db)):
+    """Dopasowuje wykonane treningi z Garmina do zaplanowanych sesji."""
+    from ..services.plan_service import match_completed
+    return match_completed(db)
+
+
+@router.get("/plan")
+def plan_get(db: Session = Depends(get_db)):
+    """Stan realizacji planu: biezacy tydzien, progresja longow, dni do startu."""
+    from ..services.plan_service import plan_status
+    return plan_status(db)
+
+
+@router.post("/metrics/clear-predictions")
+def clear_predictions(keep_today: bool = True, db: Session = Depends(get_db)):
+    """
+    Czysci prognozy Garmina zapisane wstecz. Przydatne po pierwszym syncu,
+    ktory wpisal biezaca prognoze do kazdego dnia historii.
+    """
+    rows = db.execute(select(DailyMetrics)).scalars().all()
+    cleared = 0
+    for r in rows:
+        if keep_today and r.date == local_today():
+            continue
+        if any([r.race_pred_5k_s, r.race_pred_10k_s,
+                r.race_pred_half_s, r.race_pred_marathon_s]):
+            r.race_pred_5k_s = None
+            r.race_pred_10k_s = None
+            r.race_pred_half_s = None
+            r.race_pred_marathon_s = None
+            cleared += 1
+    db.commit()
+    return {"cleared": cleared}
+
+
+@router.post("/plan/move")
+def plan_move(from_date: date, to_date: date, title: str | None = None,
+              db: Session = Depends(get_db)):
+    """
+    Przenosi zaplanowana sesje na inny dzien. Bez `title` przenosi wszystkie
+    sesje z danego dnia. Przydatne przy zmianach w grafiku pracy.
+    """
+    q = select(Workout).where(Workout.date == from_date, Workout.planned.is_(True))
+    if title:
+        q = q.where(Workout.title == title)
+    rows = db.execute(q).scalars().all()
+    if not rows:
+        raise HTTPException(404, f"Brak zaplanowanych sesji na {from_date}")
+    for w in rows:
+        w.date = to_date
+    db.commit()
+    return {"moved": len(rows), "from": str(from_date), "to": str(to_date),
+            "titles": [w.title for w in rows]}
+
+
+@router.post("/plan/swap")
+def plan_swap(date_a: date, date_b: date, db: Session = Depends(get_db)):
+    """Zamienia miejscami wszystkie zaplanowane sesje z dwoch dni."""
+    a = db.execute(select(Workout).where(Workout.date == date_a,
+                                         Workout.planned.is_(True))).scalars().all()
+    b = db.execute(select(Workout).where(Workout.date == date_b,
+                                         Workout.planned.is_(True))).scalars().all()
+    if not a and not b:
+        raise HTTPException(404, "Brak zaplanowanych sesji w obu dniach")
+    for w in a:
+        w.date = date_b
+    for w in b:
+        w.date = date_a
+    db.commit()
+    return {
+        "swapped": True,
+        str(date_a): [w.title for w in b],
+        str(date_b): [w.title for w in a],
+    }
+
+
+# ---------- biblioteka cwiczen i wlasne treningi ----------
+
+@router.get("/exercises")
+def exercises():
+    """Katalog cwiczen z mapowaniem na partie miesniowe."""
+    from ..services.exercise_library import catalog
+    return catalog()
+
+
+@router.post("/exercises/load")
+def exercises_load(selected: list[dict]):
+    """
+    Liczy rozklad obciazenia na partie miesniowe dla zestawu cwiczen.
+    Wejscie: [{"name": "...", "sets": 3}, ...]
+    """
+    from ..services.exercise_library import muscle_load
+    return {"load": muscle_load(selected)}
+
+
+@router.get("/custom-workouts", response_model=list[CustomWorkoutOut])
+def custom_list(db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(CustomWorkout).order_by(CustomWorkout.created_at.desc())
+    ).scalars().all()
+    return [
+        CustomWorkoutOut(
+            id=str(r.id), name=r.name, sex=r.sex,
+            exercises=r.exercises or [], notes=r.notes,
+            scheduled_for=r.scheduled_for,
+            pushed_at=r.pushed_at.isoformat() if r.pushed_at else None,
+            garmin_workout_id=r.garmin_workout_id,
+        ) for r in rows
+    ]
+
+
+@router.post("/custom-workouts", response_model=CustomWorkoutOut)
+def custom_create(payload: CustomWorkoutIn, db: Session = Depends(get_db)):
+    row = CustomWorkout(
+        name=payload.name,
+        sex=payload.sex,
+        exercises=[e.model_dump() for e in payload.exercises],
+        notes=payload.notes,
+        scheduled_for=payload.scheduled_for,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return CustomWorkoutOut(
+        id=str(row.id), name=row.name, sex=row.sex,
+        exercises=row.exercises, notes=row.notes,
+        scheduled_for=row.scheduled_for, pushed_at=None, garmin_workout_id=None,
+    )
+
+
+@router.delete("/custom-workouts/{workout_id}")
+def custom_delete(workout_id: str, db: Session = Depends(get_db)):
+    row = db.get(CustomWorkout, workout_id)
+    if row is None:
+        raise HTTPException(404, "Nie znaleziono treningu")
+    db.delete(row)
+    db.commit()
+    return {"deleted": workout_id}
+
+
+@router.get("/custom-workouts/pending")
+def custom_pending(db: Session = Depends(get_db)):
+    """
+    Treningi zapisane w aplikacji, ktore nie zostaly jeszcze wyslane na zegarek.
+    Odpytywane przez worker (garmin_push.py --custom) - dzieki temu dane
+    logowania do Garmina zostaja poza kontenerem API.
+    """
+    rows = db.execute(
+        select(CustomWorkout).where(CustomWorkout.pushed_at.is_(None))
+        .order_by(CustomWorkout.created_at)
+    ).scalars().all()
+    return [{
+        "id": str(r.id), "name": r.name, "exercises": r.exercises or [],
+        "scheduled_for": r.scheduled_for.isoformat() if r.scheduled_for else None,
+    } for r in rows]
+
+
+@router.post("/custom-workouts/{workout_id}/pushed")
+def custom_mark_pushed(workout_id: str, garmin_id: str | None = None,
+                       db: Session = Depends(get_db)):
+    """Worker zglasza, ze trening trafil na zegarek."""
+    row = db.get(CustomWorkout, workout_id)
+    if row is None:
+        raise HTTPException(404, "Nie znaleziono treningu")
+    row.pushed_at = utcnow()
+    row.garmin_workout_id = garmin_id
+    db.commit()
+    return {"ok": True, "id": workout_id, "garmin_workout_id": garmin_id}
+
+
+
+# ---------- status synchronizacji ----------
+
+def _sync_row(db: Session) -> SyncState:
+    row = db.get(SyncState, 1)
+    if row is None:
+        row = SyncState(id=1)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+
+@router.get("/sync/status")
+def sync_status(db: Session = Depends(get_db)):
+    """Kiedy ostatnio pobrano dane i czy synchronizacja wlasnie trwa."""
+    r = _sync_row(db)
+    now = utcnow()
+
+    def iso(v):
+        return v.isoformat() if v else None
+
+    age_min = None
+    if r.last_ok_at:
+        age_min = int((now - r.last_ok_at).total_seconds() // 60)
+
+    # jesli demon zawiesil sie w trakcie, po godzinie przestajemy pokazywac "trwa"
+    running = False
+    if r.running_since:
+        running = (now - r.running_since).total_seconds() < 3600
+
+    return {
+        "last_run_at": iso(r.last_run_at),
+        "last_ok_at": iso(r.last_ok_at),
+        "last_status": r.last_status,
+        "last_message": r.last_message,
+        "metrics_days": r.metrics_days,
+        "activities_count": r.activities_count,
+        "age_minutes": age_min,
+        "requested": r.requested_at is not None,
+        "running": running,
+    }
+
+
+@router.post("/sync/request")
+def sync_request(db: Session = Depends(get_db)):
+    """
+    Zglasza chec synchronizacji. Nie pobiera danych sam - tylko zostawia
+    znacznik, ktory demon na hoście podejmuje przy najblizszym sprawdzeniu
+    (domyslnie w ciagu minuty).
+    """
+    r = _sync_row(db)
+    r.requested_at = utcnow()
+    db.commit()
+    return {"ok": True, "requested_at": r.requested_at.isoformat()}
+
+
+@router.post("/sync/report")
+def sync_report(status: str, message: str | None = None,
+                metrics_days: int | None = None, activities: int | None = None,
+                running: bool = False, db: Session = Depends(get_db)):
+    """Demon zglasza tu przebieg synchronizacji."""
+    r = _sync_row(db)
+    now = utcnow()
+
+    if running:
+        r.running_since = now
+        db.commit()
+        return {"ok": True, "running": True}
+
+    # Zgloszenie z przegladarki uznajemy za obsluzone po kazdym zakonczonym
+    # przebiegu, takze nieudanym. Wczesniej kasowalo sie tylko przy "ok", wiec
+    # gdy Garmin odrzucal logowanie, demon powtarzal sync co minute bez konca.
+    # Zgloszenie zlozone juz w trakcie przebiegu zostaje - to nowa prosba.
+    started = r.running_since
+    if r.requested_at and (started is None or r.requested_at <= started):
+        r.requested_at = None
+
+    r.running_since = None
+    r.last_run_at = now
+    r.last_status = status
+    r.last_message = message
+    if metrics_days is not None:
+        r.metrics_days = metrics_days
+    if activities is not None:
+        r.activities_count = activities
+    if status == "ok":
+        r.last_ok_at = now
+    db.commit()
+    return {"ok": True}
