@@ -269,6 +269,7 @@ class SyncState(Base):
     requested_from: Mapped[date | None] = mapped_column(Date)
     requested_to: Mapped[date | None] = mapped_column(Date)
     requested_only_missing: Mapped[bool] = mapped_column(Boolean, default=False)
+    requested_skip_partial: Mapped[bool] = mapped_column(Boolean, default=False)
     # zakres biezacego / ostatniego przebiegu i jego log (ogon, do podgladu w UI)
     run_from: Mapped[date | None] = mapped_column(Date)
     run_to: Mapped[date | None] = mapped_column(Date)

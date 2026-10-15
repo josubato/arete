@@ -151,6 +151,12 @@ nadpisywaniem (dzień = jeden wiersz metryk, aktywność rozpoznawana po ID Garm
 Pasek na górze strony **Dziś**:
 
 - **Odśwież** — szybka synchronizacja ostatnich 3 dni.
+- **Uzupełnij luki (N)** — widoczny, gdy w bazie brakuje dni. Jednym
+  kliknięciem pobiera wszystkie dni bez danych od pierwszego dnia w bazie
+  do dziś (aktywności — od pierwszej luki). Dni *niepełne* (np. noc bez
+  zegarka) pomija, bo ponowne pobranie zwykle niczego nie dodaje — te
+  można odświeżyć przez „Zakres i log”. Najechanie na przycisk pokazuje,
+  których dni brakuje.
 - **Zakres i log** — rozwija panel:
   - **Mapa dni** (ostatnie 120): zielony = pełne dane (sen + HRV + tętno),
     żółty = niepełne (np. dzisiejszy dzień przed nocą, noc bez zegarka),
@@ -180,6 +186,7 @@ docker compose run --rm worker python garmin_sync.py                    # wczora
 docker compose run --rm worker python garmin_sync.py 2026-09-15         # jeden dzień
 docker compose run --rm worker python garmin_sync.py --from 2026-09-01 --to 2026-09-30
 docker compose run --rm worker python garmin_sync.py --days 120         # zapyta o potwierdzenie
+docker compose run --rm worker python garmin_sync.py --missing          # tylko dni, których brakuje w bazie
 
 # aktywności
 docker compose run --rm worker python garmin_activities.py --days 30
@@ -408,6 +415,7 @@ Najważniejsze:
 | Na stronie „API nie odpowiada” | `docker compose ps` — czy `arete-api` działa? `docker compose logs api` |
 | Pasek synchronizacji czerwony, „demon nie odpowiada” | Worker nie działa: `docker compose up -d worker`, potem `docker compose logs -f worker` |
 | W logu błąd logowania / MFA | Tokeny wygasły — zaloguj się ponownie: `docker compose run --rm worker python garmin_sync.py` |
+| Przy logowaniu `mobile ... returned 429` | Garmin blokuje część metod logowania hasłem; biblioteka próbuje kolejnych. Jeśli na końcu jest „Zalogowano” — wszystko OK, tokeny się zapisały i następne przebiegi pójdą bez hasła. Jeśli logowanie się nie udało — odczekaj godzinę, nie ponawiaj w kółko |
 | W logu `429` / Too Many Requests | Garmin ogranicza zapytania. Odczekaj kilkanaście minut, pobieraj krótsze zakresy z „tylko brakujące” |
 | Dzisiejszy dzień zawsze żółty | Normalne — sen i HRV z tej nocy są, ale część danych dnia uzupełnia się do wieczora |
 | Brak % tłuszczu na Pomiarach | Wpisz brzuch i szyję oraz wzrost w profilu |

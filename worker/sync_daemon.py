@@ -121,38 +121,50 @@ def saved_activities(stdout: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def missing_days(start: date, end: date) -> list[date]:
-    """Dni bez pelnych metryk wedlug API. Dzisiejszy zawsze, bo dopiero sie zapelnia."""
+def missing_days(start: date, end: date, include_partial: bool = True) -> list[date]:
+    """
+    Dni bez pelnych metryk wedlug API (albo, bez `include_partial`, tylko dni
+    bez zadnych metryk). Dzisiejszy zawsze, bo dopiero sie zapelnia.
+    """
     r = requests.get(f"{API_URL}/api/sync/coverage",
                      params={"date_from": start.isoformat(), "date_to": end.isoformat()},
                      timeout=20)
     r.raise_for_status()
-    days = [date.fromisoformat(d["date"]) for d in r.json()["days"] if d["metrics"] != "full"]
+    skip = ("full",) if include_partial else ("full", "partial")
+    days = [date.fromisoformat(d["date"]) for d in r.json()["days"] if d["metrics"] not in skip]
     today = date.today()
     if start <= today <= end and today not in days:
         days.append(today)
     return sorted(days)
 
 
-def sync_once(start: date, end: date, only_missing: bool = False) -> None:
+def sync_once(start: date, end: date, only_missing: bool = False,
+              skip_partial: bool = False) -> None:
     """
     Jeden przebieg dla zakresu dni. Zapis w API jest idempotentny, wiec
     powtorne pobranie dnia niczego nie dubluje - `only_missing` oszczedza
-    tylko czas i zapytania do Garmina.
+    tylko czas i zapytania do Garmina. `skip_partial` (przycisk "Uzupelnij
+    luki") pomija tez dni niepelne - tylko te, ktorych w bazie nie ma wcale.
     """
     report(status="running", running="true",
            date_from=start.isoformat(), date_to=end.isoformat())
-    log(f"start synchronizacji: {start} -> {end}"
-        + (" (tylko brakujace dni)" if only_missing else ""))
+    mode = " (tylko luki)" if skip_partial else " (tylko brakujace dni)" if only_missing else ""
+    log(f"start synchronizacji: {start} -> {end}{mode}")
     problems = []
 
     metric_args = ["--from", start.isoformat(), "--to", end.isoformat(), "--yes"]
+    act_start = start
     if only_missing:
         try:
-            todo = missing_days(start, end)
-            log(f"brakujace lub niepelne dni: {len(todo)} z {(end - start).days + 1}")
+            todo = missing_days(start, end, include_partial=not skip_partial)
+            label = "dni bez danych" if skip_partial else "brakujace lub niepelne dni"
+            log(f"{label}: {len(todo)} z {(end - start).days + 1}")
             metric_args = (["--dates", ",".join(d.isoformat() for d in todo), "--yes"]
                            if todo else [])
+            # aktywnosci tylko od pierwszej luki - przy zakresie od poczatku
+            # historii nie ma sensu pobierac calego roku
+            if todo:
+                act_start = todo[0]
         except Exception as e:
             log(f"nie udalo sie sprawdzic pokrycia, pobieram caly zakres: {str(e)[:80]}")
 
@@ -167,7 +179,7 @@ def sync_once(start: date, end: date, only_missing: bool = False) -> None:
 
     # lista aktywnosci to jedno zapytanie na caly zakres - zawsze calosc
     ok_a, msg_a, out_a = run_script("garmin_activities.py",
-                                    ["--from", start.isoformat(), "--to", end.isoformat()])
+                                    ["--from", act_start.isoformat(), "--to", end.isoformat()])
     log(f"aktywnosci: {'ok' if ok_a else 'BLAD'} - {msg_a}")
     if not ok_a:
         problems.append(msg_a)
@@ -263,7 +275,8 @@ def main():
                     end = date.fromisoformat(req.get("requested_to") or date.today().isoformat())
                 else:
                     start, end = default_range(args.days)
-                sync_once(start, end, bool(req.get("requested_only_missing")))
+                sync_once(start, end, bool(req.get("requested_only_missing")),
+                          bool(req.get("requested_skip_partial")))
             elif datetime.now() >= nxt:
                 log("synchronizacja z harmonogramu")
                 sync_once(*default_range(args.days))

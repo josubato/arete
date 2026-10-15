@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -515,6 +515,7 @@ def sync_status(db: Session = Depends(get_db)):
         "requested_from": iso(r.requested_from),
         "requested_to": iso(r.requested_to),
         "requested_only_missing": bool(r.requested_only_missing),
+        "requested_skip_partial": bool(r.requested_skip_partial),
         "running": running,
         "run_from": iso(r.run_from),
         "run_to": iso(r.run_to),
@@ -523,12 +524,14 @@ def sync_status(db: Session = Depends(get_db)):
 
 @router.post("/sync/request")
 def sync_request(date_from: date | None = None, date_to: date | None = None,
-                 only_missing: bool = False, db: Session = Depends(get_db)):
+                 only_missing: bool = False, skip_partial: bool = False,
+                 db: Session = Depends(get_db)):
     """
     Zglasza chec synchronizacji. Nie pobiera danych sam - tylko zostawia
     znacznik, ktory demon podejmuje przy najblizszym sprawdzeniu (w ciagu
     minuty). Bez zakresu demon bierze ostatnie dni; z `only_missing` pobiera
-    metryki tylko dla dni, ktorych w bazie brakuje albo sa niepelne.
+    metryki tylko dla dni, ktorych w bazie brakuje albo sa niepelne,
+    a z `skip_partial` dodatkowo pomija niepelne (tylko prawdziwe luki).
     """
     today = local_today()
     if date_from and date_to and date_from > date_to:
@@ -541,6 +544,7 @@ def sync_request(date_from: date | None = None, date_to: date | None = None,
     r.requested_from = date_from
     r.requested_to = (date_to or today) if date_from else None
     r.requested_only_missing = only_missing
+    r.requested_skip_partial = skip_partial
     db.commit()
     return {"ok": True, "requested_at": r.requested_at.isoformat()}
 
@@ -583,6 +587,32 @@ def sync_coverage(days: int = 120, date_from: date | None = None,
 
     counts = {k: sum(1 for x in out if x["metrics"] == k) for k in ("full", "partial", "none")}
     return {"from": start.isoformat(), "to": end.isoformat(), "days": out, "summary": counts}
+
+
+@router.get("/sync/gaps")
+def sync_gaps(db: Session = Depends(get_db)):
+    """
+    Dni bez metryk od pierwszego dnia w bazie do dzis - do przycisku
+    "Uzupelnij luki". Dni niepelne (np. noc bez zegarka) nie sa luka:
+    ponowne pobranie zwykle niczego nie doda.
+    """
+    from datetime import timedelta
+    today = local_today()
+    first = db.execute(select(func.min(DailyMetrics.date))).scalar()
+    if first is None:
+        return {"from": None, "to": today.isoformat(), "days": [], "count": 0}
+
+    have = set(db.execute(
+        select(DailyMetrics.date).where(DailyMetrics.date >= first)
+    ).scalars().all())
+    days = []
+    d = first
+    while d <= today:
+        if d not in have:
+            days.append(d.isoformat())
+        d += timedelta(days=1)
+    return {"from": first.isoformat(), "to": today.isoformat(),
+            "days": days, "count": len(days)}
 
 
 @router.get("/sync/log")
@@ -630,7 +660,7 @@ def sync_report(status: str, message: str | None = None,
     if r.requested_at and (started is None or r.requested_at <= started):
         r.requested_at = None
         r.requested_from = r.requested_to = None
-        r.requested_only_missing = False
+        r.requested_only_missing = r.requested_skip_partial = False
 
     r.running_since = None
     r.last_run_at = now

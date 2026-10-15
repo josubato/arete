@@ -160,9 +160,17 @@ def build_day_list() -> list[date]:
     garmin_sync.py --days 120         -> ostatnie 120 dni (od najstarszego)
     garmin_sync.py --from 2026-05-01 --to 2026-05-31
     garmin_sync.py --dates 2026-09-02,2026-09-05   -> konkretne dni (demon: tylko brakujace)
+    garmin_sync.py --missing          -> dni bez metryk od poczatku historii w bazie
     """
     args = sys.argv[1:]
     today = date.today()
+
+    if "--missing" in args:
+        r = requests.get(f"{API_URL}/api/sync/gaps", timeout=20)
+        r.raise_for_status()
+        gaps = r.json()
+        print(f"Luki w bazie ({gaps['from']} -> {gaps['to']}): {gaps['count']} dni")
+        return [date.fromisoformat(d) for d in gaps["days"]]
 
     if "--dates" in args:
         raw = args[args.index("--dates") + 1]
@@ -186,6 +194,9 @@ def build_day_list() -> list[date]:
 
 def main():
     days = build_day_list()
+    if not days:
+        print("Nic do pobrania - w bazie nie ma luk.")
+        return
     delay = float(os.getenv("ARETE_SYNC_DELAY", "2.5"))
 
     # pytanie tylko przy recznym uruchomieniu w terminalu - demon nie ma

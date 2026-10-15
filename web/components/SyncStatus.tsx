@@ -21,6 +21,7 @@ type Status = {
   run_to: string | null;
 };
 
+type Gaps = { from: string | null; to: string; days: string[]; count: number };
 type Day = { date: string; metrics: "full" | "partial" | "none"; activities: number };
 type Coverage = { from: string; to: string; days: Day[];
                   summary: { full: number; partial: number; none: number } };
@@ -65,6 +66,7 @@ export function SyncStatus() {
   const [logText, setLogText] = useState("");
   const [showLog, setShowLog] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [gaps, setGaps] = useState<Gaps | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
 
   const active = !!s && (s.running || s.requested || busy);
@@ -74,6 +76,8 @@ export function SyncStatus() {
   const loadCoverage = useCallback(() =>
     fetch(`${API}/api/sync/coverage?days=${COVERAGE_DAYS}`).then((r) => r.json())
       .then(setCov).catch(() => {}), []);
+  const loadGaps = useCallback(() =>
+    fetch(`${API}/api/sync/gaps`).then((r) => r.json()).then(setGaps).catch(() => {}), []);
   const loadLog = useCallback(() =>
     fetch(`${API}/api/sync/log`).then((r) => r.json())
       .then((j) => setLogText(j.log || "")).catch(() => {}), []);
@@ -86,6 +90,7 @@ export function SyncStatus() {
   }, [load, active]);
 
   useEffect(() => { if (open) loadCoverage(); }, [open, loadCoverage]);
+  useEffect(() => { loadGaps(); }, [loadGaps]);
 
   useEffect(() => {
     if (!showLog) return;
@@ -98,20 +103,22 @@ export function SyncStatus() {
   // po zakonczeniu przebiegu odswiez mape dni
   const wasActive = useRef(false);
   useEffect(() => {
-    if (wasActive.current && !active) { loadCoverage(); loadLog(); }
+    if (wasActive.current && !active) { loadCoverage(); loadLog(); loadGaps(); }
     wasActive.current = active;
-  }, [active, loadCoverage, loadLog]);
+  }, [active, loadCoverage, loadLog, loadGaps]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logText]);
 
-  const request = async (range?: { from: string; to: string; onlyMissing: boolean }) => {
+  const request = async (range?: { from: string; to: string; onlyMissing: boolean;
+                                    skipPartial?: boolean }) => {
     setBusy(true);
     setErr(null);
     try {
       const q = range
         ? `?date_from=${range.from}&date_to=${range.to}&only_missing=${range.onlyMissing}`
+          + `&skip_partial=${!!range.skipPartial}`
         : "";
       const r = await fetch(`${API}/api/sync/request${q}`, { method: "POST" });
       if (!r.ok) setErr((await r.json()).detail ?? r.statusText);
@@ -121,6 +128,16 @@ export function SyncStatus() {
       setErr(String(e));
     }
     setBusy(false);
+  };
+
+  // jedno klikniecie: wszystkie dni bez danych od poczatku historii w bazie
+  const fillGaps = () => {
+    if (!gaps || gaps.count === 0) return;
+    const first = gaps.days[0], last = gaps.days[gaps.days.length - 1];
+    const min = Math.max(1, Math.round(gaps.count * 4 / 60));
+    if (!confirm(`Pobrać ${gaps.count} dni bez danych (${short(first)}–${short(last)})? Potrwa ok. ${min} min.`)) return;
+    setOpen(true);
+    request({ from: first, to: gaps.to, onlyMissing: true, skipPartial: true });
   };
 
   if (!s) return null;
@@ -159,6 +176,14 @@ export function SyncStatus() {
         </div>
 
         <div className="flex gap-2 shrink-0">
+          {gaps && gaps.count > 0 && (
+            <button onClick={fillGaps} disabled={active}
+              title={`Dni bez danych: ${gaps.days.slice(0, 8).join(", ")}${gaps.count > 8 ? "…" : ""}`}
+              className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40"
+              style={{ borderColor: C.laurel, color: C.laurel }}>
+              Uzupełnij luki ({gaps.count})
+            </button>
+          )}
           <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
             className="text-xs px-3 py-1 rounded border transition-colors hover:text-ivory"
             style={{ borderColor: open ? C.laurel : C.line, color: open ? C.laurel : C.muted }}>
