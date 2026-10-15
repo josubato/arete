@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { C, Footer, HelpTip, Panel, Tile } from "@/components/ui";
+import { C, chartTooltip, Footer, HelpTip, Panel, Tile } from "@/components/ui";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -223,10 +223,7 @@ export default function PlanPage() {
             <XAxis dataKey="date" {...{ stroke: C.muted, fontSize: 11 }}
                    tickFormatter={(d: string) => d.slice(5).replace("-", ".")} />
             <YAxis {...{ stroke: C.muted, fontSize: 11 }} unit=" km" />
-            <Tooltip
-              contentStyle={{ background: C.panel, border: `1px solid ${C.line}`,
-                              borderRadius: 8, fontSize: 12 }}
-              labelStyle={{ color: C.muted }}
+            <Tooltip {...chartTooltip}
               formatter={(v: number, n, p2) => [`${v} km`, p2.payload.title]} />
             <Bar dataKey="km" radius={[4, 4, 0, 0]}>
               <LabelList dataKey="km" position="top" fill={C.muted} fontSize={11} />

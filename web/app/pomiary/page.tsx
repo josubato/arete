@@ -5,7 +5,7 @@ import {
   CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from "recharts";
-import { C, Footer, Panel, Tile } from "@/components/ui";
+import { C, chartTooltip, Footer, Panel, Tile } from "@/components/ui";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -13,10 +13,7 @@ const short = (d: string) => d.slice(5).replace("-", ".");
 const todayLocal = () => new Date().toLocaleDateString("sv-SE"); // RRRR-MM-DD w strefie przegladarki
 
 const axis = { stroke: C.muted, fontSize: 11 };
-const tip = {
-  contentStyle: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 12 },
-  labelStyle: { color: C.muted },
-};
+const tip = chartTooltip;
 
 /*
   lower: czy spadek jest pozadany. true - miejsca, gdzie odklada sie tluszcz

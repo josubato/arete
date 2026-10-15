@@ -6,7 +6,7 @@ import {
   ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip,
   XAxis, YAxis,
 } from "recharts";
-import { C, Footer, Panel, Tile } from "@/components/ui";
+import { C, chartTooltip, Footer, Panel, Tile } from "@/components/ui";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -15,10 +15,7 @@ const paceStr = (p: number | null) =>
   p == null ? "—" : `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, "0")}`;
 
 const axis = { stroke: C.muted, fontSize: 11 };
-const tip = {
-  contentStyle: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 12 },
-  labelStyle: { color: C.muted },
-};
+const tip = chartTooltip;
 
 type Report = {
   range: { start: string; end: string; days: number };

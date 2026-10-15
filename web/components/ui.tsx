@@ -16,6 +16,20 @@ export const C = {
   ink: "#0C0E12",
 };
 
+/* ---------- okienko wykresu (Recharts Tooltip) ----------
+   Wspolny styl dla wszystkich wykresow. Tekst wpisow w kolorze naglowkow:
+   domyslnie Recharts barwi go kolorem serii, a slupki z kolorami ustawianymi
+   pojedynczo (<Cell>) serii koloru nie maja - tekst wychodzil czarny na
+   ciemnym tle. Podswietlenie pod kursorem stonowane do ciemnego motywu.      */
+
+export const chartTooltip = {
+  contentStyle: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8,
+                  fontSize: 12, color: C.ivory },
+  labelStyle: { color: C.ivory, fontWeight: 600, marginBottom: 2 },
+  itemStyle: { color: C.ivory },
+  cursor: { fill: "rgba(237, 234, 226, 0.06)", stroke: C.muted, strokeOpacity: 0.4 },
+};
+
 /* ---------- nawigacja ---------- */
 
 const LINKS = [

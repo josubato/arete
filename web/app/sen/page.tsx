@@ -5,17 +5,14 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { C, Footer, Panel, Tile } from "@/components/ui";
+import { C, chartTooltip, Footer, Panel, Tile } from "@/components/ui";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
 const short = (d: string) => d.slice(5).replace("-", ".");
 
 const axis = { stroke: C.muted, fontSize: 11 };
-const tip = {
-  contentStyle: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 12 },
-  labelStyle: { color: C.muted },
-};
+const tip = chartTooltip;
 
 const SHIFT_PL: Record<string, string> = {
   morning: "Ranna", afternoon: "Popołudniowa", night: "Nocna",
