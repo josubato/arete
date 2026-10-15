@@ -12,13 +12,16 @@ from sqlalchemy.orm import Session
 
 from ..models import TrainingPhase, TrainingPlan, Workout, WorkoutType
 from ..timeutil import local_today
-from . import plan_silesia as P
+# aktywny plan - poprzedni (plan_silesia) zostaje w repo jako historia
+from . import plan_feniks as P
 
 # kategoria sesji planu -> typ treningu w bazie
 KIND_TO_TYPE = {
     "long": WorkoutType.run,
     "easy": WorkoutType.run,
     "mp": WorkoutType.run,
+    "tempo": WorkoutType.run,
+    "test": WorkoutType.run,
     "race": WorkoutType.run,
     "strength_a": WorkoutType.strength,
     "strength_b": WorkoutType.strength,
@@ -34,7 +37,19 @@ PHASE_MAP = {
     "cofniecie": TrainingPhase.recovery,
     "taper": TrainingPhase.taper,
     "start": TrainingPhase.taper,
+    "przed planem": TrainingPhase.recovery,
+    "restart": TrainingPhase.base,
+    "baza": TrainingPhase.base,
+    "sprawdzian": TrainingPhase.peak,
+    "testy": TrainingPhase.taper,
 }
+
+RUN_KINDS = ("easy", "long", "mp", "tempo", "test", "race")
+
+
+def _session(row: tuple) -> tuple:
+    """(data, kind, tytul, km, minuty, notatka[, cwiczenia]) -> zawsze 7 pol."""
+    return tuple(row) + (None,) * (7 - len(row))
 
 
 def import_plan(db: Session, replace: bool = True) -> dict:
@@ -45,8 +60,11 @@ def import_plan(db: Session, replace: bool = True) -> dict:
     """
     removed = 0
     if replace:
+        # tylko od poczatku aktywnego planu - sesje poprzednich planow zostaja
+        # jako historia (wykonane i tak nigdy nie sa ruszane)
         old = db.execute(
-            select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False))
+            select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False),
+                                  Workout.date >= P.PLAN_START)
         ).scalars().all()
         for w in old:
             db.delete(w)
@@ -54,7 +72,7 @@ def import_plan(db: Session, replace: bool = True) -> dict:
         db.flush()
 
     created, skipped = 0, 0
-    for iso, kind, title, km, minutes, note in P.SESSIONS:
+    for iso, kind, title, km, minutes, note, items in map(_session, P.SESSIONS):
         d = date.fromisoformat(iso)
         if kind == "off":
             skipped += 1
@@ -77,7 +95,9 @@ def import_plan(db: Session, replace: bool = True) -> dict:
             distance_km=km,
             duration_min=minutes,
             notes=note,
-            exercises=[{"plan_kind": kind}],   # znacznik kategorii planu
+            # znacznik kategorii planu + lista cwiczen silowych (dla zegarka)
+            exercises=[{"plan_kind": kind,
+                        "items": [list(i) for i in items] if items else None}],
         ))
         created += 1
 
@@ -95,8 +115,7 @@ def import_plan(db: Session, replace: bool = True) -> dict:
 
         week_sessions = [s for s in P.SESSIONS
                          if ws <= date.fromisoformat(s[0]) <= we]
-        row.target_total_km = sum(s[3] or 0 for s in week_sessions
-                                  if s[1] in ("easy", "long", "mp", "race"))
+        row.target_total_km = sum(s[3] or 0 for s in week_sessions if s[1] in RUN_KINDS)
         longs = [s[3] or 0 for s in week_sessions if s[1] in ("long", "mp")]
         row.target_long_run_km = max(longs) if longs else None
         row.target_strength_sessions = sum(1 for s in week_sessions
@@ -145,22 +164,29 @@ def plan_status(db: Session) -> dict:
     today = local_today()
 
     sessions = db.execute(
-        select(Workout).where(Workout.planned.is_(True)).order_by(Workout.date)
+        select(Workout).where(Workout.planned.is_(True), Workout.date >= P.PLAN_START)
+        .order_by(Workout.date)
     ).scalars().all()
     if not sessions:
-        return {"imported": False}
+        return {"imported": False, "name": P.PLAN_NAME}
 
     def kind_of(w: Workout) -> str:
         if w.exercises and isinstance(w.exercises, list) and w.exercises:
             return w.exercises[0].get("plan_kind", "easy")
         return "easy"
 
-    # biezacy tydzien planu
+    def items_of(w: Workout) -> list | None:
+        if w.exercises and isinstance(w.exercises, list) and w.exercises:
+            return w.exercises[0].get("items")
+        return None
+
+    # biezacy tydzien planu; przed startem pokazujemy pierwszy
     current_week = None
-    for start_iso, end_iso, phase, desc in P.WEEKS:
+    for n, (start_iso, end_iso, phase, desc) in enumerate(P.WEEKS):
         ws, we = date.fromisoformat(start_iso), date.fromisoformat(end_iso)
-        if ws <= today <= we:
-            current_week = {"start": start_iso, "end": end_iso, "phase": phase, "desc": desc}
+        if ws <= today <= we or (n == 0 and today < ws):
+            current_week = {"start": start_iso, "end": end_iso, "phase": phase, "desc": desc,
+                            "number": n, "total": len(P.WEEKS) - 1}
             break
 
     week_sessions = []
@@ -176,6 +202,7 @@ def plan_status(db: Session) -> dict:
                     "distance_km": float(w.distance_km) if w.distance_km else None,
                     "duration_min": w.duration_min,
                     "notes": w.notes,
+                    "items": items_of(w),
                     "completed": w.completed,
                     "is_today": w.date == today,
                     "is_past": w.date < today,
@@ -196,6 +223,8 @@ def plan_status(db: Session) -> dict:
         "race_date": P.RACE_DATE.isoformat(),
         "days_to_race": (P.RACE_DATE - today).days,
         "goal_time": P.GOAL_TIME,
+        "target_label": getattr(P, "TARGET_LABEL", "Dni do startu"),
+        "zone_cards": getattr(P, "ZONES", None),
         "current_week": current_week,
         "week_sessions": week_sessions,
         "long_runs": longs,
@@ -221,8 +250,11 @@ def remaining_from_plan(db: Session, today: date) -> list[str]:
     """
     kind_to_key = {
         "long": "long_run", "mp": "intensity", "easy": "easy_run",
+        "tempo": "intensity", "test": "intensity",
         "strength_a": "strength", "strength_b": "strength",
-        "mobility": "mobility", "walk": "mobility", "race": "long_run",
+        "mobility": "mobility", "walk": "mobility",
+        # start ma sztywna date - nie trafia do koszyka, z ktorego silnik wybiera
+        # dowolny dzien tygodnia (inaczej w czwartek proponowalby "dlugi bieg")
     }
 
     week_start = today - timedelta(days=today.weekday())

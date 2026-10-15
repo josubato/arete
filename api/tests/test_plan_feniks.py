@@ -1,0 +1,86 @@
+"""Testy planu Feniks i kalorii dnia - spojnosc tabeli tygodni z zasadami planu."""
+from collections import defaultdict
+from datetime import date, timedelta
+
+import pytest
+
+from app.services import plan_feniks as P
+from app.services.decision_engine import Decision, daily_targets, day_kind_for
+from app.services.plan_service import KIND_TO_TYPE, RUN_KINDS, _session
+
+SESSIONS = [_session(s) for s in P.SESSIONS]
+
+
+def weekly_km() -> dict[date, float]:
+    out: dict[date, float] = defaultdict(float)
+    for d, kind, _t, km, *_ in SESSIONS:
+        if kind in RUN_KINDS:
+            day = date.fromisoformat(d)
+            out[day - timedelta(days=day.weekday())] += km or 0
+    return out
+
+
+def test_plan_spans_agreed_dates():
+    dates = [date.fromisoformat(s[0]) for s in SESSIONS]
+    assert min(dates) == date(2026, 10, 16)
+    assert max(dates) <= date(2027, 4, 23)          # 24-25.04 wesele - zero treningow
+    assert date(2027, 4, 21) in dates               # test 10 km
+
+
+def test_every_kind_is_known():
+    assert {s[1] for s in SESSIONS} <= set(KIND_TO_TYPE)
+
+
+def test_at_most_two_sessions_per_day():
+    per_day = defaultdict(int)
+    for s in SESSIONS:
+        per_day[s[0]] += 1
+    assert max(per_day.values()) <= 2
+
+
+def test_full_weeks_grow_at_most_10_percent():
+    """Pelny tydzien (nie lzejszy) rosnie o <=10% wzgledem poprzedniego pelnego (+3 km luzu)."""
+    light = {date.fromisoformat(w[1]) for w in P.WEEK_SPEC if w[4]}
+    full = [(m, km) for m, km in sorted(weekly_km().items())
+            if m in {date.fromisoformat(w[1]) for w in P.WEEK_SPEC} and m not in light]
+    for (_, prev), (monday, km) in zip(full, full[1:]):
+        assert km <= max(prev * 1.10, prev + 3), f"{monday}: {prev} -> {km} km"
+
+
+def test_light_weeks_every_3_to_4_weeks():
+    numbers = [w[0] for w in P.WEEK_SPEC if w[4]]
+    gaps = [b - a for a, b in zip(numbers, numbers[1:])]
+    assert all(2 <= g <= 4 for g in gaps), gaps
+
+
+def test_no_spine_unfriendly_exercises():
+    banned = ("russian twist", "sit-up", "brzuszki", "w opadzie", "hanging leg")
+    for s in SESSIONS:
+        for item in s[6] or []:
+            assert not any(b in item[0].lower() for b in banned), item[0]
+
+
+def test_deadlift_progression_stages():
+    stage = lambda w: P.strength_a(w)[0][0].lower()  # noqa: E731
+    assert "zawias" in stage(1)
+    assert "rdl" in stage(4)
+    assert "wysokie uchwyty" in stage(10)
+    assert "z podlogi" in stage(14)
+    assert "klasyczny" in stage(20)
+
+
+def test_day_kind_and_targets():
+    rest = Decision(rest_day=True, workout_key="mobility", workout_label="")
+    long = Decision(rest_day=False, workout_key="long_run", workout_label="")
+    gym = Decision(rest_day=False, workout_key="strength", workout_label="")
+    degraded = Decision(rest_day=False, workout_key="mobility", workout_label="")
+    assert day_kind_for(rest) == "rest"
+    assert day_kind_for(degraded) == "rest"
+    assert day_kind_for(long) == "long"
+    assert day_kind_for(gym) == "training"
+
+    t = daily_targets(90.5, "training")
+    assert t["kcal"] == 2500 and t["protein_g"] == 186
+    assert t["protein_g"] * 4 + t["fat_g"] * 9 + t["carbs_g"] * 4 == pytest.approx(2500, abs=4)
+    assert daily_targets(90.5, "rest")["kcal"] < t["kcal"] < daily_targets(90.5, "long")["kcal"]
+

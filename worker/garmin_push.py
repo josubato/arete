@@ -47,11 +47,10 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
 API_URL = os.getenv("ARETE_API_URL", "http://localhost:8000")
 TOKEN_DIR = os.path.expanduser("~/.garth")
 
-# Strefy robocze planu. Easy trzymamy ponizej 145 zgodnie z dokumentem planu,
-# co przy HRmax 196 jest nieco nizej niz gorna granica Z2 wg Karvonena (152).
-# Zapas w dol jest celowy przy powrocie po przerwie.
-EASY_HR_MAX = 145
-MP_HR = (155, 165)
+# Strefy robocze planu Feniks (Karvonen: HRmax 196, HRrest 47).
+# Z2 136-151 - gorna granica jako limit biegu spokojnego.
+EASY_HR_MAX = 151
+MP_HR = (151, 166)      # Z3 - tempo
 
 WARMUP_NOTE = (
     "Wymachy noga przod-tyl 10x, wymachy bok 10x, high knees 20 m, "
@@ -301,12 +300,21 @@ def envelope(title: str, sport_key: str, steps: list) -> dict:
 
 
 def build_run(title: str, distance_km: float | None, minutes: int | None,
-              kind: str) -> dict:
+              kind: str, note: str | None = None) -> dict:
     """Trening biegowy: rozgrzewka marszowa, czesc glowna z celem tetna, schladzanie."""
     steps = [
         step(1, "warmup", f"Rozgrzewka 8 min. {WARMUP_NOTE}",
              end_condition="time", end_value=8 * 60),
     ]
+
+    if kind in ("tempo", "test"):
+        # akcent / test: opis sesji w nazwie kroku, czesc glowna na przycisk
+        # okrazenia - odcinki i przerwy odliczasz sam, zegarek mierzy tetno
+        steps.append(step(2, "interval", (note or title)[:100],
+                          end_condition="lap.button"))
+        steps.append(step(3, "cooldown", "Schladzanie 5 min marsz",
+                          end_condition="time", end_value=5 * 60))
+        return envelope(title, "running", steps)
 
     if kind == "mp":
         # bieg z blokiem w tempie maratonskim
@@ -599,8 +607,12 @@ def main():
         # i pozwala wykryc, ze zostal juz wyslany
         stamped = f"{d.strftime('%d.%m')} {title}"
 
-        if kind in ("easy", "long", "mp", "race"):
-            payload = build_run(stamped, s.get("distance_km"), s.get("duration_min"), kind)
+        if kind in ("easy", "long", "mp", "race", "tempo", "test"):
+            payload = build_run(stamped, s.get("distance_km"), s.get("duration_min"), kind,
+                                s.get("notes"))
+        elif kind in ("strength_a", "strength_b") and s.get("items"):
+            # cwiczenia przypisane do sesji w planie (Feniks: zaleza od tygodnia)
+            payload = build_strength(stamped, [tuple(i) for i in s["items"]])
         elif kind == "strength_a":
             payload = build_strength(stamped, SESSION_A)
         elif kind == "strength_b":

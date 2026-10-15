@@ -112,7 +112,7 @@ do API pod tym samym adresem.
 | Strona | Do czego |
 |---|---|
 | **Dziś** | Werdykt dnia: trening albo regeneracja, powody (red flags), kalorie i makro. Na górze pasek synchronizacji. |
-| **Plan** | Plan treningowy (obecnie Silesia Marathon): bieżący tydzień, progresja długich biegów, strefy, zasady. Przycisk wgrania planu do bazy. |
+| **Plan** | Plan treningowy (obecnie **Feniks**, 16.10.2026–16.04.2027 + tydzień testów): bieżący tydzień z listą ćwiczeń przy siłowni, progresja długich biegów, strefy tętna, zasady. Przycisk ponownego wgrania planu. |
 | **Kreator** | Układanie treningu siłowego z katalogu ćwiczeń, podgląd obciążenia partii mięśni na sylwetce, wysyłka na zegarek. |
 | **Metryki** | Obciążenie treningowe (forma/zmęczenie), objętość tygodniowa, rozkład intensywności, efektywność tlenowa, HRV względem własnej normy, waga, forma biegowa, prognozy czasów. |
 | **Sen** | Długość i jakość snu, dług senny, sen a zmiany w pracy, wpływ snu na HRV. |
@@ -305,6 +305,29 @@ mobility), w kolejności ważności.
 pozwala dzisiejszy stan (np. interwały wymagają HRV ≥ 95% średniej i ≥ 7 h snu).
 Jeśli żaden nie pasuje — wersja lżejsza (interwały → bieg luźny, siłownia → mobility).
 
+
+**Kalorie dnia** (plan Feniks, utrzymanie ~3000 kcal): dzień wolny lub
+mobility 2300 kcal, trening 2500, długi bieg lub akcent 2800. Białko
+≈ 2 g na kg najnowszej wagi, tłuszcz 70–75 g, reszta węglowodany.
+
+### Plan i jego zmiana
+
+Sesje planu są w `api/app/services/plan_feniks.py` — tabela tygodni
+`WEEK_SPEC` (kilometry dzień po dniu, akcenty, tygodnie lżejsze) i zestawy
+siłowni zależne od tygodnia (etapy powrotu martwego ciągu). Po zmianie
+pliku: strona **Plan** → „Wgraj ponownie”. Ponowny import usuwa tylko
+niewykonane sesje od początku planu; wykonane treningi i historia poprzednich
+planów zostają.
+
+Gdy zmieni się grafik w pracy, sesje przesuwa się bez edycji pliku
+(dokumentacja API, <http://localhost:8000/docs>):
+
+- `POST /api/plan/move?from_date=2026-11-03&to_date=2026-11-04` — przenieś sesje z dnia na dzień,
+- `POST /api/plan/swap?date_a=2026-11-03&date_b=2026-11-05` — zamień dwa dni miejscami.
+
+Treningi siłowe i biegowe bieżącego tygodnia wysyła na zegarek:
+`docker compose run --rm worker python garmin_push.py --days 7`
+(najpierw z `--dry-run`, żeby zobaczyć, co pójdzie).
 ---
 
 ## 9. Trener w Claude Code

@@ -231,9 +231,28 @@ def remaining_basket(db: Session, today: date) -> list[str]:
 
 # ---------- kalorie / makro (sekcja 4.3 i 9.2) ----------
 
-def daily_targets(weight_kg: float, is_long_run_day: bool) -> dict:
-    protein = round(weight_kg * 2.1)
-    kcal = 2800 if is_long_run_day else 2400
-    fat = 70
+DAY_KCAL = {"rest": 2300, "training": 2500, "long": 2800}
+
+
+def day_kind_for(decision: "Decision") -> str:
+    """Rodzaj dnia do kalorii: wolny, treningowy, albo dlugi bieg / akcent."""
+    # mobility po degradacji nie ma flagi rest_day, ale kalorycznie to dzien wolny
+    if decision.rest_day or decision.workout_key == "mobility":
+        return "rest"
+    if decision.workout_key in ("long_run", "intensity"):
+        return "long"
+    return "training"
+
+
+def daily_targets(weight_kg: float, day_kind: str = "training") -> dict:
+    """
+    Plan Feniks: utrzymanie ~3000 kcal (Garmin 2900-3500, Mifflin x1,55 ~3040),
+    deficyt ~500 kcal srednio w tygodniu. Bialko ~2 g/kg codziennie, tluszcz
+    wyzszy w dni wolne, wegle ida za treningiem.
+    """
+    protein = round(weight_kg * 2.05)
+    kcal = DAY_KCAL.get(day_kind, DAY_KCAL["training"])
+    fat = 75 if day_kind == "rest" else 70
     carbs = round((kcal - protein * 4 - fat * 9) / 4)
-    return {"kcal": kcal, "protein_g": protein, "fat_g": fat, "carbs_g": carbs}
+    return {"kcal": kcal, "protein_g": protein, "fat_g": fat, "carbs_g": carbs,
+            "day_kind": day_kind}

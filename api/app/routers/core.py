@@ -173,7 +173,7 @@ def recommendation_today(db: Session = Depends(get_db)):
         latest_weight = float(weights.weight_kg)
     weight = latest_weight or 93.0
 
-    targets = engine.daily_targets(weight, is_long_run_day=(decision.workout_key == "long_run"))
+    targets = engine.daily_targets(weight, engine.day_kind_for(decision))
 
     return RecommendationOut(
         date=today,

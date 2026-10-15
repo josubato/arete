@@ -13,7 +13,10 @@ type Session = {
   date: string; kind: string; title: string;
   distance_km: number | null; duration_min: number | null;
   notes: string | null; completed: boolean; is_today: boolean; is_past: boolean;
+  items?: (string | number)[][] | null;
 };
+
+type ZoneCard = { name: string; hr: string; pace: string; note: string; tone: "go" | "laurel" | "halt" };
 
 type Plan = {
   imported: boolean;
@@ -21,7 +24,10 @@ type Plan = {
   race_date?: string;
   days_to_race?: number;
   goal_time?: string;
-  current_week?: { start: string; end: string; phase: string; desc: string } | null;
+  target_label?: string;
+  zone_cards?: ZoneCard[] | null;
+  current_week?: { start: string; end: string; phase: string; desc: string;
+                   number?: number; total?: number } | null;
   week_sessions?: Session[];
   long_runs?: { date: string; km: number | null; title: string; completed: boolean }[];
   compliance?: { planned_so_far: number; completed: number; pct: number | null };
@@ -31,11 +37,12 @@ type Plan = {
 
 const KIND_LABEL: Record<string, string> = {
   long: "Długi bieg", easy: "Spokojny", mp: "Tempo maratońskie",
+  tempo: "Akcent", test: "Test",
   strength_a: "Siłownia A", strength_b: "Siłownia B",
   mobility: "Mobility", walk: "Spacer", race: "Start",
 };
 const KIND_COLOR: Record<string, string> = {
-  long: C.laurel, easy: C.go, mp: C.halt, race: C.halt,
+  long: C.laurel, easy: C.go, mp: C.halt, race: C.halt, tempo: C.halt, test: C.sky,
   strength_a: C.sky, strength_b: C.sky, mobility: C.muted, walk: C.muted,
 };
 
@@ -69,9 +76,9 @@ export default function PlanPage() {
         <h1 className="font-display text-3xl mb-3">Plan</h1>
         <div className="bg-panel border border-line rounded-lg p-6">
           <p className="text-muted mb-5 max-w-xl">
-            Plan przygotowania do Silesia Marathon nie jest jeszcze wgrany.
-            Import doda 37 sesji od 18 sierpnia do dnia startu i połączy je
-            z treningami pobranymi z Garmina.
+            Plan {p.name ?? "treningowy"} nie jest jeszcze wgrany. Import doda
+            jego sesje do kalendarza i połączy je z treningami pobranymi
+            z Garmina. Treningi wykonane wcześniej zostają nietknięte.
           </p>
           <button onClick={runImport} disabled={busy}
             className="px-5 py-2.5 rounded-md border transition-colors disabled:opacity-50"
@@ -94,7 +101,9 @@ export default function PlanPage() {
         <div>
           <h1 className="font-display text-3xl">{p.name}</h1>
           <p className="text-muted text-sm mt-1">
-            Start {p.race_date} · cel {p.goal_time}
+            {p.current_week?.number != null && p.current_week.total
+              ? `Tydzień ${p.current_week.number} z ${p.current_week.total} · ` : ""}
+            cel: {p.goal_time}
           </p>
         </div>
         <button onClick={runImport} disabled={busy}
@@ -105,7 +114,7 @@ export default function PlanPage() {
       </header>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        <Tile label="Dni do startu" value={p.days_to_race ?? "—"} delay={0}
+        <Tile label={p.target_label ?? "Dni do startu"} value={p.days_to_race ?? "—"} delay={0}
               tone={(p.days_to_race ?? 99) < 14 ? C.halt : C.laurel} />
         <Tile label="Faza" value={p.current_week?.phase ?? "poza planem"} delay={40} />
         <Tile label="Zrealizowane sesje"
@@ -113,7 +122,10 @@ export default function PlanPage() {
               hint={compliance ? `${compliance.completed} z ${compliance.planned_so_far}` : undefined}
               tone={(compliance?.pct ?? 0) >= 80 ? C.go : (compliance?.pct ?? 0) >= 50 ? C.laurel : C.halt}
               delay={80} />
-        <Tile label="Tempo docelowe" value={p.zones?.mp_pace ?? "—"} unit="/km" delay={120} />
+        {p.zone_cards
+          ? <Tile label="Bieg Z2" value={p.zone_cards[0].hr} unit="bpm" delay={120}
+                  hint={p.zone_cards[0].pace} />
+          : <Tile label="Tempo docelowe" value={p.zones?.mp_pace ?? "—"} unit="/km" delay={120} />}
       </div>
 
       {/* biezacy tydzien */}
@@ -132,10 +144,8 @@ export default function PlanPage() {
               z tolerancją jednego dnia.
             </p>
             <p>
-              Plan celowo nie zawiera pracy interwałowej. Przy powrocie po
-              dłuższej przerwie intensywność jest głównym czynnikiem ryzyka
-              urazu, a w tak krótkim cyklu nie zdąży przynieść korzyści
-              wydolnościowych.
+              Sesje da się przesuwać, gdy zmieni się grafik w pracy — długi
+              bieg zostawiamy na dzień z dala od nocki, resztę układamy wokół.
             </p>
             <p>
               Rekomendacja na stronie głównej wybiera spośród sesji z tego
@@ -174,6 +184,23 @@ export default function PlanPage() {
                     {s.notes && (
                       <p className="text-muted text-xs mt-1 leading-relaxed">{s.notes}</p>
                     )}
+                    {s.items && s.items.length > 0 && (
+                      <details className="mt-1.5">
+                        <summary className="text-xs text-muted cursor-pointer hover:text-ivory">
+                          {s.items.length} ćwiczeń
+                        </summary>
+                        <ul className="mt-1.5 space-y-0.5 text-xs">
+                          {s.items.map((it, i) => (
+                            <li key={i} className="flex gap-2">
+                              <span className="text-muted w-14 shrink-0">
+                                {it[1]}× {it[2]}{it[3] === "time" ? " s" : ""}
+                              </span>
+                              <span>{it[0]}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                   </div>
 
                   <div className="text-right text-sm text-muted shrink-0">
@@ -191,29 +218,18 @@ export default function PlanPage() {
       <Panel
         title="Progresja długich biegów"
         subtitle="Rdzeń planu. Każdy inny trening można przesunąć, długi bieg musi się odbyć."
-        helpTitle="Dlaczego progresja jest tak stroma"
+        helpTitle="Jak rośnie długi bieg"
         help={
           <>
             <p>
-              Skok z 12 do 25 kilometrów w cztery tygodnie to około 30 procent
-              tygodniowo, znacznie powyżej często powtarzanej zasady dziesięciu
-              procent. To świadomy kompromis wymuszony terminem startu.
+              Długi bieg rośnie o 1 km tygodniowo, a co 3–4 tygodnie wypada
+              tydzień lżejszy, w którym się skraca. Cały tydzień biegowy rośnie
+              najwyżej o 10 procent.
             </p>
             <p>
-              Rekompensatą jest to, że cała reszta planu jest łatwa: żadnych
-              interwałów, żadnej pracy progowej, siłownia bez ciężkich nóg
-              i cztery dni wolne albo bardzo lekkie w każdym tygodniu.
-            </p>
-            <p>
-              Zasada dziesięciu procent nie ma zresztą mocnego wsparcia w
-              badaniach — bywa cytowana jako reguła, choć próby jej weryfikacji
-              dawały mieszane wyniki. Prawdziwym ogranicznikiem jest tolerancja
-              tkanek na obciążenie, a jej sygnałem jest ból, nie zmęczenie.
-            </p>
-            <p>
-              Najważniejszy trening to symulacja 13 września: te same buty,
-              ten sam strój, ta sama pora startu i to samo odżywianie co
-              na zawodach.
+              Tempo nie ma znaczenia — liczy się czas na nogach w strefie Z2.
+              Powyżej 90 minut bierz żel co 40 minut: to też trening jelit
+              przed maratonem jesienią 2027.
             </p>
           </>
         }>
@@ -228,18 +244,34 @@ export default function PlanPage() {
             <Bar dataKey="km" radius={[4, 4, 0, 0]}>
               <LabelList dataKey="km" position="top" fill={C.muted} fontSize={11} />
               {longs.map((l, i) => (
-                <Cell key={i} fill={l.completed ? C.go : l.km === 25 ? C.laurel : C.line} />
+                <Cell key={i} fill={l.completed ? C.go : C.line} />
               ))}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
         <p className="text-muted text-xs mt-2">
-          Zielony oznacza wykonane, złoty to symulacja maratonu.
+          Zielony oznacza wykonane.
         </p>
       </Panel>
 
       {/* strefy */}
-      {p.zones && (
+      {p.zone_cards ? (
+        <Panel title="Strefy robocze planu"
+               subtitle="Tętno liczone metodą Karvonena z tętna maksymalnego i spoczynkowego z profilu.">
+          <div className="grid sm:grid-cols-3 gap-4">
+            {p.zone_cards.map((z) => (
+              <div key={z.name} className="bg-ink border border-line rounded-lg p-4">
+                <p className="text-sm mb-1">{z.name}</p>
+                <p className="font-display text-2xl" style={{ color: C[z.tone] }}>
+                  {z.hr} <span className="text-sm text-muted">bpm</span>
+                </p>
+                <p className="text-muted text-sm mt-1">{z.pace}</p>
+                <p className="text-muted text-xs mt-2">{z.note}</p>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : p.zones && (
         <Panel title="Strefy robocze planu"
                subtitle="Wartości z planu, liczone dla tętna maksymalnego około 190.">
           <div className="grid sm:grid-cols-2 gap-4">
