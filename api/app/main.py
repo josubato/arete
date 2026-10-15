@@ -41,6 +41,14 @@ async def lifespan(app: FastAPI):
         ("sync_state", "run_from", "DATE"),
         ("sync_state", "run_to", "DATE"),
         ("sync_state", "last_log", "TEXT"),
+        ("sync_state", "push_requested_at", "TIMESTAMPTZ"),
+        ("sync_state", "push_days", "INTEGER"),
+        ("sync_state", "last_push_at", "TIMESTAMPTZ"),
+        ("sync_state", "last_push_status", "VARCHAR(16)"),
+        ("sync_state", "last_push_message", "TEXT"),
+        ("workouts", "pushed_workout_id", "VARCHAR(64)"),
+        ("workouts", "pushed_signature", "VARCHAR(64)"),
+        ("workouts", "pushed_at", "TIMESTAMPTZ"),
     ]
     with engine.begin() as conn:
         for table, col, coltype in new_columns:

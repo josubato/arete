@@ -30,6 +30,7 @@ WAZNE - ograniczenia, o ktorych warto wiedziec zanim uruchomisz:
 import argparse
 import os
 import sys
+import time
 from datetime import date, timedelta
 
 import requests
@@ -489,8 +490,93 @@ SESSION_B = [
 ]
 
 
+ACTION_PL = {"send": "wysylam", "update": "aktualizuje", "remove": "usuwam",
+             "ok": "na zegarku", "rest": "regeneracja"}
+
+
+def build_from_spec(spec: dict) -> dict:
+    """Trening Garmina z wersji sesji wyliczonej przez API (manifest)."""
+    d = date.fromisoformat(spec["date"])
+    stamped = f"{d.strftime('%d.%m')} {spec['title']}"
+    kind = spec["kind"]
+    if kind in ("strength_a", "strength_b"):
+        items = spec.get("items")
+        exercises = [tuple(i) for i in items] if items else \
+            (SESSION_A if kind == "strength_a" else SESSION_B)
+        return build_strength(stamped, exercises)
+    return build_run(stamped, spec.get("distance_km"), spec.get("duration_min"), kind,
+                     spec.get("notes"))
+
+
+def push_window(days: int, dry_run: bool) -> int:
+    """
+    Okno kroczace: najblizsze `days` dni planu na zegarku. Wysyla tylko to,
+    czego brakuje; podmienia sesje przesuniete, zmienione w planie albo
+    zlagodzone dzis po slabej nocy. Zwraca liczbe bledow.
+    """
+    r = requests.get(f"{API_URL}/api/plan/push-manifest", params={"days": days}, timeout=20)
+    r.raise_for_status()
+    m = r.json()
+    c = m["counts"]
+    print(f"Okno {m['from']} -> {m['to']}: do wyslania {c['send']}, do aktualizacji {c['update']}, "
+          f"do usuniecia {c['remove']}, juz na zegarku {c['ok']}")
+    if not m["today_data"]:
+        print("Brak dzisiejszych danych o snie - dzisiejsza sesja bez oceny regeneracji "
+              "(zsynchronizuj dane, zeby ja uwzglednic).")
+
+    todo = [i for i in m["items"] if i["action"] in ("send", "update", "remove")]
+    for i in m["items"]:
+        if i["action"] in ("ok", "rest"):
+            extra = f" - {i['reason']}" if i["reason"] else ""
+            print(f"  {ACTION_PL[i['action']]:12} {i['date']}  {i['planned_title']}{extra}")
+    if not todo:
+        print("\nNa zegarku wszystko aktualne.")
+        return 0
+
+    client = None if dry_run else get_client()
+    errors = 0
+    for i in todo:
+        spec = i["spec"]
+        title = spec["title"] if spec else i["planned_title"]
+        reason = f"  ({i['reason']})" if i["reason"] else ""
+        print(f"  {ACTION_PL[i['action']]:12} {i['date']}  {title}{reason}")
+        if dry_run:
+            continue
+        try:
+            if i["action"] in ("update", "remove") and i["garmin_workout_id"]:
+                try:
+                    client.delete_workout(i["garmin_workout_id"])
+                except Exception as e:
+                    # usuniety recznie w Garmin Connect - nic straconego
+                    print(f"               [uwaga] stary trening nie usuniety: {str(e)[:80]}")
+            if i["action"] == "remove":
+                requests.post(f"{API_URL}/api/plan/pushed",
+                              params={"session_id": i["session_id"]}, timeout=15)
+                continue
+
+            created = client.upload_workout(build_from_spec(spec))
+            wid = (created or {}).get("workoutId")
+            if not wid:
+                raise RuntimeError("Garmin nie zwrocil id treningu")
+            client.schedule_workout(wid, spec["date"])
+            requests.post(f"{API_URL}/api/plan/pushed",
+                          params={"session_id": i["session_id"], "garmin_id": str(wid),
+                                  "signature": i["signature"]}, timeout=15)
+            print(f"               id {wid}, w kalendarzu na {spec['date']}")
+            time.sleep(1.0)
+        except Exception as e:
+            errors += 1
+            print(f"               BLAD: {str(e)[:150]}")
+
+    done = len(todo) - errors
+    print(f"\nGotowe: {done}/{len(todo)}" + (" (podglad, nic nie wyslano)" if dry_run else ""))
+    return errors
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--window", type=int, metavar="DNI",
+                    help="okno kroczace: najblizsze DNI planu na zegarku, tylko brakujace i zmienione")
     ap.add_argument("--days", type=int, default=14, help="ile dni planu wyslac")
     ap.add_argument("--dry-run", action="store_true", help="pokaz, nie wysylaj")
     ap.add_argument("--force", action="store_true", help="wyslij mimo duplikatow")
@@ -499,6 +585,9 @@ def main():
     ap.add_argument("--custom", action="store_true",
                     help="wyslij treningi ulozone w aplikacji (zakladka Kreator)")
     args = ap.parse_args()
+
+    if args.window:
+        sys.exit(1 if push_window(args.window, args.dry_run) else 0)
 
     # --- treningi ulozone w aplikacji ---
     if args.custom:

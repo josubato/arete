@@ -128,6 +128,11 @@ class Workout(Base):
     rpe: Mapped[int | None]
     notes: Mapped[str | None] = mapped_column(Text)
     garmin_activity_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # sesja planu wyslana na zegarek: id treningu w Garmin Connect i odcisk
+    # wyslanej wersji - zmiana daty albo tresci (np. po zlej nocy) = aktualizacja
+    pushed_workout_id: Mapped[str | None] = mapped_column(String(64))
+    pushed_signature: Mapped[str | None] = mapped_column(String(64))
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # forma biegowa - z czujnika w zegarku
     cadence_spm: Mapped[float | None] = mapped_column(Numeric(5, 1))
     ground_contact_ms: Mapped[float | None] = mapped_column(Numeric(5, 1))
@@ -274,3 +279,9 @@ class SyncState(Base):
     run_from: Mapped[date | None] = mapped_column(Date)
     run_to: Mapped[date | None] = mapped_column(Date)
     last_log: Mapped[str | None] = mapped_column(Text)
+    # wysylka planu na zegarek (osobne zgloszenie od synchronizacji danych)
+    push_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    push_days: Mapped[int | None]
+    last_push_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_push_status: Mapped[str | None] = mapped_column(String(16))
+    last_push_message: Mapped[str | None] = mapped_column(Text)

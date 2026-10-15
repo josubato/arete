@@ -195,7 +195,7 @@ docker compose run --rm worker python garmin_activities.py --days 30 --with-zone
 # wysyłka na zegarek
 docker compose run --rm worker python garmin_push.py --custom --dry-run   # podgląd treningów z Kreatora
 docker compose run --rm worker python garmin_push.py --custom             # wyślij
-docker compose run --rm worker python garmin_push.py --days 14 --dry-run  # sesje siłowe z planu
+docker compose run --rm worker python garmin_push.py --window 7 --dry-run # plan: najbliższe 7 dni
 ```
 
 ---
@@ -325,9 +325,30 @@ Gdy zmieni się grafik w pracy, sesje przesuwa się bez edycji pliku
 - `POST /api/plan/move?from_date=2026-11-03&to_date=2026-11-04` — przenieś sesje z dnia na dzień,
 - `POST /api/plan/swap?date_a=2026-11-03&date_b=2026-11-05` — zamień dwa dni miejscami.
 
-Treningi siłowe i biegowe bieżącego tygodnia wysyła na zegarek:
-`docker compose run --rm worker python garmin_push.py --days 7`
-(najpierw z `--dry-run`, żeby zobaczyć, co pójdzie).
+### Plan na zegarku
+
+Na stronie **Plan** panel **„Na zegarku — najbliższe 7 dni”** pokazuje każdą
+sesję z okna: *na zegarku*, *do wysłania*, *do aktualizacji*, *do usunięcia*
+albo *regeneracja*. Przycisk **„Wyślij na zegarek”** zostawia zgłoszenie,
+które worker wykonuje w ciągu minuty:
+
+- wysyła tylko sesje, których na zegarku jeszcze nie ma — kliknięcie po
+  4 dniach dorzuca brakujące dni, niczego nie dubluje,
+- podmienia sesje przesunięte (`plan/move`, `plan/swap`) albo zmienione w planie,
+- **dzisiejszą sesję ocenia po nocy** (te same reguły co werdykt dnia):
+  po słabszej nocy akcent / długi bieg → bieg Z2 do 8 km, siłownia → lżejsza
+  wersja (2 serie), przy red flagach (np. sen < 5 h, dzień po nocce) trening
+  znika z zegarka. Najlepiej klikać rano, po synchronizacji danych o śnie.
+
+Wysyłane są biegi i siłownia; rozciąganie, spacery i starty zostają tylko
+w planie. Treningi lądują w kalendarzu Garmin Connect na swój dzień.
+
+To samo z terminala:
+
+```powershell
+docker compose run --rm worker python garmin_push.py --window 7 --dry-run   # podgląd
+docker compose run --rm worker python garmin_push.py --window 7             # wyślij
+```
 ---
 
 ## 9. Trener w Claude Code

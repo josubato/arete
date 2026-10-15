@@ -19,6 +19,9 @@ Logi:
   - do pliku logs/sync-RRRR-MM.log,
   - na biezaco do API, skad czyta je strona glowna ("Pokaz log").
 
+Wysylka planu na zegarek dziala tylko na zadanie (przycisk na stronie Plan):
+najblizsze 7 dni, wyslane zostaje tylko to, czego brakuje albo co sie zmienilo.
+
 Uruchomienie recznie:
     python sync_daemon.py                  # praca ciagla
     python sync_daemon.py --once           # jeden przebieg i koniec
@@ -220,13 +223,25 @@ def next_scheduled(hours: list[int]) -> datetime:
     return min(today) + timedelta(days=1)
 
 
-def ui_request() -> dict | None:
-    """Zgloszenie z przegladarki (z zakresem dni) albo None."""
+def push_once(days: int) -> None:
+    """
+    Wysylka planu na zegarek: najblizsze `days` dni, tylko brakujace sesje
+    i te, ktore sie zmienily (w tym dzisiejsza zlagodzona po slabej nocy).
+    """
+    report(status="running", running="true", job="push")
+    log(f"wysylka planu na zegarek: najblizsze {days} dni")
+    ok, tail, _ = run_script("garmin_push.py", ["--window", str(days)])
+    log(f"wysylka: {'ok' if ok else 'BLAD'} - {tail}")
+    push_log(force=True)
+    report(job="push", status="ok" if ok else "failed", message=tail[:400])
+
+
+def ui_status() -> dict:
+    """Stan z API: zgloszenia z przegladarki (synchronizacja, wysylka planu)."""
     try:
-        s = requests.get(f"{API_URL}/api/sync/status", timeout=10).json()
-        return s if s.get("requested") else None
+        return requests.get(f"{API_URL}/api/sync/status", timeout=10).json()
     except Exception:
-        return None
+        return {}
 
 
 def wait_for_api(max_wait_s: int = 300) -> bool:
@@ -267,7 +282,8 @@ def main():
 
     while True:
         try:
-            req = ui_request()
+            st = ui_status()
+            req = st if st.get("requested") else None
             if req:
                 log("zgloszenie z przegladarki")
                 if req.get("requested_from"):
@@ -277,6 +293,9 @@ def main():
                     start, end = default_range(args.days)
                 sync_once(start, end, bool(req.get("requested_only_missing")),
                           bool(req.get("requested_skip_partial")))
+            elif st.get("push_requested"):
+                log("zgloszenie wysylki planu z przegladarki")
+                push_once(int(st.get("push_days") or 7))
             elif datetime.now() >= nxt:
                 log("synchronizacja z harmonogramu")
                 sync_once(*default_range(args.days))

@@ -59,6 +59,9 @@ def import_plan(db: Session, replace: bool = True) -> dict:
     duplikowal wpisow. Wykonane treningi nigdy nie sa ruszane.
     """
     removed = 0
+    # co juz jest na zegarku - przenosimy na nowe wiersze tej samej sesji
+    # (data + tytul), zeby ponowny import nie dublowal treningow w Garminie
+    pushed: dict = {}
     if replace:
         # tylko od poczatku aktywnego planu - sesje poprzednich planow zostaja
         # jako historia (wykonane i tak nigdy nie sa ruszane)
@@ -67,6 +70,8 @@ def import_plan(db: Session, replace: bool = True) -> dict:
                                   Workout.date >= P.PLAN_START)
         ).scalars().all()
         for w in old:
+            if w.pushed_workout_id:
+                pushed[(w.date, w.title)] = (w.pushed_workout_id, w.pushed_signature, w.pushed_at)
             db.delete(w)
             removed += 1
         db.flush()
@@ -86,7 +91,9 @@ def import_plan(db: Session, replace: bool = True) -> dict:
             skipped += 1
             continue
 
+        prev = pushed.pop((d, title), (None, None, None))
         db.add(Workout(
+            pushed_workout_id=prev[0], pushed_signature=prev[1], pushed_at=prev[2],
             date=d,
             type=KIND_TO_TYPE[kind],
             planned=True,
@@ -123,7 +130,11 @@ def import_plan(db: Session, replace: bool = True) -> dict:
         weeks += 1
 
     db.commit()
+    # sesje, ktorych juz nie ma w planie, a sa na zegarku - do recznego usuniecia
+    orphaned = [{"date": d.isoformat(), "title": t, "garmin_workout_id": v[0]}
+                for (d, t), v in pushed.items()]
     return {"created": created, "skipped": skipped, "removed": removed,
+            "orphaned_on_watch": orphaned,
             "weeks": weeks, "plan": P.PLAN_NAME}
 
 

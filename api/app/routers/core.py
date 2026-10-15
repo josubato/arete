@@ -314,6 +314,37 @@ def plan_get(db: Session = Depends(get_db)):
     return plan_status(db)
 
 
+@router.get("/plan/push-manifest")
+def plan_push_manifest(days: int = 7, db: Session = Depends(get_db)):
+    """
+    Co z najblizszych dni planu jest na zegarku, czego brakuje i co trzeba
+    zaktualizowac. Dzisiejsza sesja oceniana pod katem regeneracji po nocy.
+    """
+    from ..services.plan_push import manifest
+    return manifest(db, local_today(), max(1, min(days, 14)))
+
+
+@router.post("/plan/push-request")
+def plan_push_request(days: int = 7, db: Session = Depends(get_db)):
+    """Zgloszenie wysylki planu na zegarek - podejmuje je demon (worker)."""
+    r = _sync_row(db)
+    r.push_requested_at = utcnow()
+    r.push_days = max(1, min(days, 14))
+    db.commit()
+    return {"ok": True, "days": r.push_days}
+
+
+@router.post("/plan/pushed")
+def plan_pushed(session_id: str, garmin_id: str | None = None,
+                signature: str | None = None, db: Session = Depends(get_db)):
+    """Demon zglasza wyslanie (albo usuniecie - bez garmin_id) sesji na zegarku."""
+    from ..services.plan_push import mark_pushed
+    w = mark_pushed(db, session_id, garmin_id, signature)
+    if w is None:
+        raise HTTPException(404, "Nie znaleziono sesji planu")
+    return {"ok": True, "date": w.date.isoformat(), "garmin_workout_id": w.pushed_workout_id}
+
+
 @router.post("/metrics/clear-predictions")
 def clear_predictions(keep_today: bool = True, db: Session = Depends(get_db)):
     """
@@ -519,6 +550,12 @@ def sync_status(db: Session = Depends(get_db)):
         "running": running,
         "run_from": iso(r.run_from),
         "run_to": iso(r.run_to),
+        "push_requested": r.push_requested_at is not None,
+        "push_requested_at": iso(r.push_requested_at),
+        "push_days": r.push_days,
+        "last_push_at": iso(r.last_push_at),
+        "last_push_status": r.last_push_status,
+        "last_push_message": r.last_push_message,
     }
 
 
@@ -640,8 +677,12 @@ def sync_log_append(lines: str = Body(..., embed=True), db: Session = Depends(ge
 def sync_report(status: str, message: str | None = None,
                 metrics_days: int | None = None, activities: int | None = None,
                 running: bool = False, date_from: date | None = None,
-                date_to: date | None = None, db: Session = Depends(get_db)):
-    """Demon zglasza tu przebieg synchronizacji."""
+                date_to: date | None = None, job: str = "sync",
+                db: Session = Depends(get_db)):
+    """
+    Demon zglasza tu przebieg synchronizacji (job=sync) albo wysylki planu
+    na zegarek (job=push). Oba dziela "trwa" i log, ale maja osobne wyniki.
+    """
     r = _sync_row(db)
     now = utcnow()
 
@@ -651,6 +692,17 @@ def sync_report(status: str, message: str | None = None,
         r.last_log = ""
         db.commit()
         return {"ok": True, "running": True}
+
+    if job == "push":
+        started = r.running_since
+        if r.push_requested_at and (started is None or r.push_requested_at <= started):
+            r.push_requested_at = None
+        r.running_since = None
+        r.last_push_at = now
+        r.last_push_status = status
+        r.last_push_message = message
+        db.commit()
+        return {"ok": True}
 
     # Zgloszenie z przegladarki uznajemy za obsluzone po kazdym zakonczonym
     # przebiegu, takze nieudanym. Wczesniej kasowalo sie tylko przy "ok", wiec

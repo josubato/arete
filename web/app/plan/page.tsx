@@ -5,6 +5,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { C, chartTooltip, Footer, HelpTip, Panel, Tile } from "@/components/ui";
+import { WatchPush } from "@/components/WatchPush";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -127,6 +128,8 @@ export default function PlanPage() {
                   hint={p.zone_cards[0].pace} />
           : <Tile label="Tempo docelowe" value={p.zones?.mp_pace ?? "—"} unit="/km" delay={120} />}
       </div>
+
+      <WatchPush />
 
       {/* biezacy tydzien */}
       <Panel
