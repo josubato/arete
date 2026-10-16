@@ -249,11 +249,16 @@ def _build() -> list[tuple]:
         # --- przed planem: tydzien polmaratonu ---
         ("2026-10-16", "strength_b", "Siłownia B: góra (przed półmaratonem)", None, 50,
          "RPE 6–7, bez nóg i bez obciążania kręgosłupa w opadzie.",
-         [("Lat pulldown - sciaganie drazka", 3, 10), ("Wyciskanie hantli na lawce", 3, 10),
+         # 16.10: na prosbe Kuby podciaganie zamiast sciagania drazka i mocniejszy blok
+         # brzucha (kolana do KLATKI, nie do brody - pelne zgiecie ledzwi przy L5/S1 pozniej)
+         [("Podciaganie na drazku (z guma jesli trzeba)", 3, 6, "reps", 120),
+          ("Wyciskanie hantli na lawce", 3, 10),
           ("Wioslowanie hantlem z podparciem", 3, 10), ("OHP hantlami siedzac z oparciem", 3, 10),
           ("Face pull", 3, 15, "reps", 60), ("Biceps - uginanie hantli", 2, 12),
-          ("Triceps - wyciag", 2, 12, "reps", 60), ("Pallof press", 3, 10, "reps", 45),
-          ("Dead bug", 3, 8, "reps", 45)]),
+          ("Triceps - wyciag", 2, 12, "reps", 60),
+          ("Hanging knee raise - kolana do klatki", 3, 10, "reps", 60),
+          ("Plank boczny - lewa", 3, 35, "time", 30), ("Plank boczny - prawa", 3, 35, "time", 30),
+          ("Pallof press", 3, 10, "reps", 45), ("Dead bug", 3, 8, "reps", 45)]),
         ("2026-10-17", "mobility", "Rozciąganie 25 min", None, 25, MOBILITY_NOTE),
         ("2026-10-18", "race", "Półmaraton Gliwice na luzie", 21.0975, 165,
          "Cel ≤ 2:45 (7:35–7:50/km). Tętno do 150 przez 15 km, potem do 155. "

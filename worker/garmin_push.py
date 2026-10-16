@@ -115,6 +115,7 @@ EXERCISE_MAP = {
     "clamshell":      ("HIP_RAISE", "CLAM"),
     # core
     "hanging leg":    ("HIP_RAISE", "HANGING_KNEE_RAISE"),
+    "hanging knee":   ("HIP_RAISE", "HANGING_KNEE_RAISE"),
     "russian twist":  ("CORE", "RUSSIAN_TWIST"),
     "mountain climb": ("CORE", "MOUNTAIN_CLIMBER"),
     "hollow hold":    ("CORE", "HOLLOW_HOLD"),
