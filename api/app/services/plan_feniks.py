@@ -80,7 +80,6 @@ def strength_a(week: int, light: bool = False) -> list[tuple]:
     if week >= 13:
         items.append(("Nordic curl - negatywy", sets, 5))
     items += [
-        ("Pallof press", sets, 10, "reps", 45),
         ("Plank boczny", sets, 30, "time", 30),
     ]
     return items
@@ -258,7 +257,7 @@ def _build() -> list[tuple]:
           ("Triceps - wyciag", 2, 12, "reps", 60),
           ("Hanging knee raise - kolana do klatki", 3, 10, "reps", 60),
           ("Plank boczny - lewa", 3, 35, "time", 30), ("Plank boczny - prawa", 3, 35, "time", 30),
-          ("Pallof press", 3, 10, "reps", 45), ("Dead bug", 3, 8, "reps", 45)]),
+          ("Dead bug", 3, 8, "reps", 45)]),
         ("2026-10-17", "mobility", "Rozciąganie 25 min", None, 25, MOBILITY_NOTE),
         ("2026-10-18", "race", "Półmaraton Gliwice na luzie", 21.0975, 165,
          "Cel ≤ 2:45 (7:35–7:50/km). Tętno do 150 przez 15 km, potem do 155. "
