@@ -151,16 +151,23 @@ nadpisywaniem (dzień = jeden wiersz metryk, aktywność rozpoznawana po ID Garm
 Pasek na górze strony **Dziś**:
 
 - **Odśwież** — szybka synchronizacja ostatnich 3 dni.
-- **Uzupełnij luki (N)** — widoczny, gdy w bazie brakuje dni. Jednym
-  kliknięciem pobiera wszystkie dni bez danych od pierwszego dnia w bazie
-  do dziś (aktywności — od pierwszej luki). Dni *niepełne* (np. noc bez
-  zegarka) pomija, bo ponowne pobranie zwykle niczego nie dodaje — te
-  można odświeżyć przez „Zakres i log”. Najechanie na przycisk pokazuje,
-  których dni brakuje.
+- **Uzupełnij luki (N)** — widoczny, gdy w bazie brakuje dni albo są dni
+  pobrane przed swoim końcem. Jednym kliknięciem pobiera je wszystkie od
+  pierwszego dnia w bazie (aktywności — od pierwszej luki). Dni *niepełne*
+  (np. noc bez zegarka) pomija, bo ponowne pobranie zwykle niczego nie
+  dodaje — te można odświeżyć przez „Zakres i log”. Najechanie na przycisk
+  pokazuje, których dni dotyczy.
+- **Dzień pobrany za wcześnie.** Każdy dzień ma zapisaną godzinę pobrania.
+  Dzień pobrany przed 3:00 następnego dnia (np. rano albo wieczorem tego
+  samego dnia) ma niepełne kroki, kalorie i Body Battery, więc jest
+  „do odświeżenia” i każda synchronizacja „tylko brakujących” pobierze go
+  ponownie. Wcześniej taki dzień liczył się jako pełny i zostawał z porannymi liczbami.
+- Po zakończeniu każdej synchronizacji (także z harmonogramu) strona **Dziś**
+  sama pobiera świeże metryki i werdykt — nie trzeba jej przeładowywać.
 - **Zakres i log** — rozwija panel:
-  - **Mapa dni** (ostatnie 120): zielony = pełne dane (sen + HRV + tętno),
-    żółty = niepełne (np. dzisiejszy dzień przed nocą, noc bez zegarka),
-    szary = brak. Kropka = zapisany trening. Najechanie pokazuje szczegóły.
+  - **Mapa dni** (ostatnie 120): zielony = pełne dane (sen + HRV + tętno + kroki),
+    żółty = niepełne (np. noc bez zegarka), niebieski = pobrany przed końcem
+    dnia (zostanie pobrany jeszcze raz), szary = brak. Kropka = zapisany trening.
   - **Zakres** — pola Od/Do, skróty 7/30/90 dni albo kliknięcie w mapę
     (pierwszy klik = jeden dzień, klik w późniejszy dzień = rozciągnięcie zakresu).
   - **Tylko brakujące i niepełne dni** (domyślnie włączone) — metryki
@@ -324,6 +331,20 @@ Gdy zmieni się grafik w pracy, sesje przesuwa się bez edycji pliku
 
 - `POST /api/plan/move?from_date=2026-11-03&to_date=2026-11-04` — przenieś sesje z dnia na dzień,
 - `POST /api/plan/swap?date_a=2026-11-03&date_b=2026-11-05` — zamień dwa dni miejscami.
+
+Uwaga: „Wgraj ponownie” przywraca daty z pliku planu, więc cofa przesunięcia i zamiany.
+
+**Układ tygodnia (od 26.10.2026):** pon Siłownia A (nogi), wt bieg Z2, śr Siłownia B
+(góra), czw bieg / akcent, pt Siłownia C (całe ciało lżej, dodatkowa), sob długi bieg,
+nd wolne + rozciąganie. Każde ćwiczenie ma zakres powtórzeń, RIR i przerwę —
+widać je po rozwinięciu listy ćwiczeń na stronie Plan i w opisie kroku na zegarku.
+
+**Która siłownia została zrobiona.** Plan nie zalicza siłowni samą datą. Sprawdza,
+który trening z zegarka uruchomiłeś (np. wysłaną sesję B), a gdy to nie był trening
+z planu — ćwiczenia wykryte przez zegarek (góra czy nogi), na końcu tytuł. Siłownia B
+zrobiona w dniu A nie zalicza A: przy sesji pojawia się „zrobiono Siłownia B” i przycisk
+**Zamień z Siłownią B z tego tygodnia**, który zamienia obie sesje miejscami
+(`POST /api/plan/realign?session_id=...`). Dopasowanie liczy się od nowa po każdej synchronizacji.
 
 ### Plan na zegarku
 

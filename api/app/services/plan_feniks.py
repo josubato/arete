@@ -15,13 +15,23 @@ Zasady budowy:
   - zero obciazonego zgiecia z rotacja (russian twist, sit-upy na ilosc,
     wioslowanie sztanga w opadzie).
 
-Szablon tygodnia (praca 8-16, treningi po 17:00; przy zmianach w grafiku
-sesje przesuwa sie POST /api/plan/move i /api/plan/swap):
+Szablon tygodnia od 26.10.2026 (przebudowa 20.10: 3 silownie + 3 biegi, jedna
+sesja dziennie - praca 8-16, nauka LFCS ~2 h, sen od 21:30; przy zmianach
+w grafiku sesje przesuwa sie POST /api/plan/move i /api/plan/swap):
 
-  faza 0-1:  pon wolne | wt bieg | sr silownia A | czw bieg | pt silownia B
-             | sob dlugi bieg | nd bieg regeneracyjny (od fazy 1)
-  faza 2-3:  pon bieg | wt akcent | sr silownia A | czw bieg + silownia B
-             | pt wolne | sob dlugi bieg | nd bieg regeneracyjny
+  pon silownia A (nogi) | wt bieg Z2 | sr silownia B (gora) | czw bieg / akcent
+  | pt silownia C (cale cialo, lzej) | sob dlugi bieg | nd wolne + rozciaganie
+
+Tydzien minimum (ciezki tydzien, nocki): A + B + dlugi bieg + jeden spokojny
+bieg. Silownia C i drugi bieg to dodatki. W lzejszych tygodniach C zamienia
+sie w mobility (deload).
+
+Silownia wg materialow, ktore Kuba przekazal 20.10 (poradnik ARF, Sakowski):
+  - kazde cwiczenie ma zakres powtorzen, RIR i przerwe; progresja podwojna
+    (najpierw powtorzenia do gornej granicy przy tym samym RIR, potem ciezar),
+  - przerwy: ciezkie zlozone 3 min, pozostale zlozone 2 min, akcesoria i core 45-90 s,
+  - priorytet pierwszy: wyciskanie przed podciaganiem (drazek przed lawka zabieral sile),
+  - martwy ciag i RDL zawsze RIR 3-4 (L5/S1), nigdy do upadku; izolacje RIR 0-1.
 
 Sesje generowane sa z tabeli tygodni (WEEK_SPEC) - zmiana objetosci
 tygodnia to zmiana jednego wiersza.
@@ -50,90 +60,120 @@ MP_HR_RANGE = (151, 166)                # tu: tempo Z3 (pola zgodne ze starym AP
 MP_PACE = "6:30-7:00"
 
 # ---------- silownia ----------
-# (nazwa, serie, ilosc[, "reps"|"time", przerwa_s]) - format jak w worker/garmin_push.py.
+# (nazwa, serie, ilosc, "reps"|"time", przerwa_s, "zakres · RIR") - format jak
+# w worker/garmin_push.py. Zegarek potrzebuje jednej liczby, wiec `ilosc` to
+# GORNA granica zakresu (cel podwojnej progresji), a zakres i RIR sa w opisie.
 # Nazwy dobrane tak, by mapowanie na katalog Garmina nie trafialo w zle cwiczenie.
 
 def _deadlift(week: int) -> tuple:
-    """Etapy powrotu martwego ciagu przy L5/S1."""
+    """Etapy powrotu martwego ciagu przy L5/S1. Zawsze RIR 3-4."""
     if week <= 2:
-        return ("Zawias biodrowy z kijem (hip hinge)", 3, 10, "reps", 60)
+        return ("Zawias biodrowy z kijem (hip hinge)", 3, 10, "reps", 60,
+                "8–10 · technika, bez ciężaru")
     if week <= 6:
-        return ("RDL z kettlebell / hantlami", 3, 10, "reps", 90)
+        return ("RDL z kettlebell / hantlami", 3, 10, "reps", 150, "8–10 · RIR 3–4")
     if week <= 12:
-        return ("Martwy ciag trap bar - wysokie uchwyty", 3, 8, "reps", 120)
+        return ("Martwy ciag trap bar - wysokie uchwyty", 3, 8, "reps", 180, "6–8 · RIR 3–4")
     if week <= 16:
-        return ("Martwy ciag trap bar z podlogi", 4, 6, "reps", 150)
-    return ("Martwy ciag klasyczny (lub trap bar)", 4, 5, "reps", 150)
+        return ("Martwy ciag trap bar z podlogi", 4, 6, "reps", 180, "4–6 · RIR 3")
+    return ("Martwy ciag klasyczny (lub trap bar)", 4, 5, "reps", 180, "3–5 · RIR 3")
+
+
+def _with_sets(item: tuple, sets: int) -> tuple:
+    return item[:1] + (sets,) + item[2:]
 
 
 def strength_a(week: int, light: bool = False) -> list[tuple]:
-    """Dol ciala + zawias + core antyrotacyjny."""
+    """Nogi: zawias, przysiad, jednonoz, posladki, lydki + plank boczny. ~65 min."""
     sets = 2 if light else 3
-    squat = ("Goblet squat", sets, 10) if week <= 12 else ("Front squat", sets, 8, "reps", 120)
+    squat = ("Goblet squat", sets, 12, "reps", 150, "8–12 · RIR 2") if week <= 12 \
+        else ("Front squat", sets, 8, "reps", 180, "6–8 · RIR 2–3")
     items = [
-        _deadlift(week)[:1] + (sets,) + _deadlift(week)[2:],
+        _with_sets(_deadlift(week), sets),
         squat,
-        ("BSS - przysiad bulgarski", sets, 8),
-        ("Hip thrust / glute bridge", sets, 12),
-        ("Wspiecia na palce jednonoz", sets, 15, "reps", 45),
+        ("BSS - przysiad bulgarski", sets, 10, "reps", 90, "8–10 na stronę · RIR 2"),
+        ("Hip thrust / glute bridge", sets, 12, "reps", 90, "10–12 · RIR 1–2"),
+        ("Wspiecia na palce jednonoz", sets, 15, "reps", 60, "12–15 na stronę · RIR 1"),
     ]
     if week >= 13:
-        items.append(("Nordic curl - negatywy", sets, 5))
+        items.append(("Nordic curl - negatywy", 2, 6, "reps", 90, "4–6 · kontrola opuszczania"))
     items += [
-        ("Plank boczny", sets, 30, "time", 30),
+        ("Plank boczny - lewa", 2, 40, "time", 45, "30–40 s"),
+        ("Plank boczny - prawa", 2, 40, "time", 45, "30–40 s"),
     ]
     return items
 
 
 def strength_b(week: int, light: bool = False) -> list[tuple]:
-    """Gora + core antyprostowny + chwyt (bez obciazania kregoslupa w opadzie)."""
+    """
+    Gora: wyciskanie PIERWSZE (priorytet), potem podciaganie - drazek przed
+    lawka zabieral sile. Bez obciazania kregoslupa w opadzie. ~70 min.
+    """
     sets = 2 if light else 3
-    pull = ("Lat pulldown - sciaganie drazka", sets, 10) if week <= 12 \
-        else ("Podciaganie (z guma jesli trzeba)", sets, 6)
     return [
-        pull,
-        ("Wyciskanie hantli na lawce", sets, 10),
-        ("Wioslowanie hantlem z podparciem", sets, 10),
-        ("OHP hantlami siedzac z oparciem", sets, 10),
-        ("Face pull", sets, 15, "reps", 60),
-        ("Spacer farmera 30 m", sets + 1, 40, "time", 60),
-        ("Dead bug", sets, 8, "reps", 45),
-        ("Bird dog", sets, 8, "reps", 45),
+        ("Wyciskanie hantli na lawce", sets, 10, "reps", 180, "6–10 · RIR 2"),
+        ("Podciaganie na drazku (z guma jesli trzeba)", sets, 8, "reps", 150, "4–8 · RIR 2"),
+        ("Wioslowanie hantlem z podparciem", sets, 12, "reps", 90, "8–12 na stronę · RIR 2"),
+        ("OHP hantlami siedzac z oparciem", 2, 12, "reps", 120, "8–12 · RIR 2"),
+        ("Face pull", 2, 15, "reps", 60, "12–15 · RIR 1"),
+        ("Biceps - uginanie hantli", 2, 12, "reps", 45, "10–12 · RIR 0–1"),
+        ("Triceps - wyciag", 2, 12, "reps", 45, "10–12 · RIR 0–1"),
+        ("Hanging knee raise - kolana do klatki", sets, 12, "reps", 60, "8–12 · kontrola"),
+        ("Dead bug", 2, 8, "reps", 45, "8 na stronę · powoli"),
+    ]
+
+
+def strength_c(week: int) -> list[tuple]:
+    """
+    Cale cialo lzej (RIR 3), w piatek przed dlugim biegiem: jednonoz, kostki
+    i lydki pod biegi ultra, bez ciezkiego zawiasu. ~55 min.
+    """
+    return [
+        ("Split squat z hantlami", 3, 10, "reps", 90, "8–10 na stronę · RIR 3"),
+        ("Wyciskanie hantli na skosie", 3, 12, "reps", 120, "8–12 · RIR 2–3"),
+        ("Wioslowanie na wyciagu siedzac", 3, 12, "reps", 90, "10–12 · RIR 2–3"),
+        ("Single-leg RDL z hantlem", 2, 8, "reps", 90, "8 na stronę · RIR 3–4, równowaga"),
+        ("Wspiecia na palce siedzac (plaszczkowaty)", 2, 20, "reps", 45, "15–20 · RIR 1"),
+        ("Tibialis raise - unoszenie palcow przy scianie", 2, 20, "reps", 45, "15–20"),
+        ("Single-leg balance - kostka, oczy zamkniete", 2, 40, "time", 30, "40 s na stronę"),
+        ("Wznosy bokiem hantlami", 2, 15, "reps", 60, "12–20 · RIR 1"),
+        ("Plank", 2, 45, "time", 45, "30–45 s"),
     ]
 
 
 # ---------- tabela tygodni ----------
-# (tydzien, poniedzialek, faza, opis, lekki?, mon, tue, thu, sat_long, sun, akcent)
-#  mon/tue/thu/sun: km biegu (0 = brak), akcent: opis sesji wtorkowej albo None
+# (tydzien, poniedzialek, faza, opis, lekki?, tue, thu, sat_long, akcent)
+#  tue/thu/sat: km biegu, akcent: "strides" (wtorek), inny akcent / "test" (czwartek),
+#  "race10" (test 10 km w sobote zamiast dlugiego) albo None
 WEEK_SPEC = [
     # --- faza 0: restart ---
-    (2,  "2026-10-26", "restart", "Pierwszy pełny tydzień, tylko Z2", False, 0, 5, 5, 8, 0, None),
-    (3,  "2026-11-02", "restart", "RDL z kettlebellem wchodzi do siłowni A", False, 0, 6, 6, 9, 0, None),
-    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy", True, 0, 5, 5, 7, 0, "test"),
+    (2,  "2026-10-26", "restart", "Nowy układ: 3 siłownie + 3 biegi, kalibracja RIR", False, 5, 5, 8, None),
+    (3,  "2026-11-02", "restart", "RDL z kettlebellem wchodzi do siłowni A", False, 6, 5, 9, None),
+    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy", True, 5, 5, 7, "test"),
     # --- faza 1: baza ---
-    (5,  "2026-11-16", "baza", "4 biegi w tygodniu, przebieżki", False, 0, 6, 5, 9, 4, "strides"),
-    (6,  "2026-11-23", "baza", "Budowa objętości", False, 0, 6, 6, 10, 4, "strides"),
-    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów", False, 0, 7, 6, 11, 5, "strides"),
-    (8,  "2026-12-07", "baza", "Lżejszy tydzień + test tlenowy", True, 0, 5, 5, 8, 4, "test"),
-    (9,  "2026-12-14", "baza", "Budowa objętości", False, 0, 7, 6, 12, 6, "strides"),
-    (10, "2026-12-21", "baza", "Święta: lżej, kalorie na zero (diet break)", True, 0, 6, 5, 9, 4, None),
-    (11, "2026-12-28", "baza", "Powrót po świętach", False, 0, 7, 7, 13, 6, "strides"),
-    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy", False, 0, 8, 7, 14, 7, "strides"),
-    # --- faza 2: budowa ---
-    (13, "2027-01-11", "budowa", "Pierwszy akcent tempowy, trap bar z podłogi", False, 4, 8, 7, 15, 5, "tempo_3x8"),
-    (14, "2027-01-18", "budowa", "Lżejszy tydzień + test tlenowy", True, 0, 7, 6, 13, 7, "test"),
-    (15, "2027-01-25", "budowa", "Dłuższe odcinki tempa", False, 5, 9, 7, 16, 5, "tempo_2x12"),
-    (16, "2027-02-01", "budowa", "Podbiegi — siła biegowa", False, 5, 8, 8, 17, 6, "hills_8"),
-    (17, "2027-02-08", "budowa", "Klasyczny martwy ciąg, jeśli plecy pozwalają", False, 6, 10, 8, 18, 6, "tempo_3x10"),
-    (18, "2027-02-15", "budowa", "Lżejszy tydzień + test tlenowy", True, 0, 7, 7, 15, 9, "test"),
-    (19, "2027-02-22", "budowa", "Pierwszy próg", False, 6, 10, 9, 19, 8, "threshold_4x6"),
-    (20, "2027-03-01", "budowa", "Szczyt objętości fazy", False, 6, 11, 9, 20, 8, "tempo_2x15"),
+    (5,  "2026-11-16", "baza", "Przebieżki we wtorek", False, 6, 6, 10, "strides"),
+    (6,  "2026-11-23", "baza", "Budowa objętości", False, 7, 6, 11, "strides"),
+    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów", False, 7, 7, 12, "strides"),
+    (8,  "2026-12-07", "baza", "Lżejszy tydzień + test tlenowy", True, 6, 5, 9, "test"),
+    (9,  "2026-12-14", "baza", "Budowa objętości", False, 8, 7, 13, "strides"),
+    (10, "2026-12-21", "baza", "Święta: lżej, kalorie na zero (diet break)", True, 6, 6, 10, None),
+    (11, "2026-12-28", "baza", "Powrót po świętach", False, 8, 8, 14, "strides"),
+    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy", False, 8, 8, 15, "strides"),
+    # --- faza 2: budowa (akcent w czwartek) ---
+    (13, "2027-01-11", "budowa", "Pierwszy akcent tempowy, trap bar z podłogi", False, 8, 8, 16, "tempo_3x8"),
+    (14, "2027-01-18", "budowa", "Lżejszy tydzień + test tlenowy", True, 7, 6, 13, "test"),
+    (15, "2027-01-25", "budowa", "Dłuższe odcinki tempa", False, 9, 8, 16, "tempo_2x12"),
+    (16, "2027-02-01", "budowa", "Podbiegi — siła biegowa", False, 9, 8, 17, "hills_8"),
+    (17, "2027-02-08", "budowa", "Klasyczny martwy ciąg, jeśli plecy pozwalają", False, 9, 9, 18, "tempo_3x10"),
+    (18, "2027-02-15", "budowa", "Lżejszy tydzień + test tlenowy", True, 7, 7, 15, "test"),
+    (19, "2027-02-22", "budowa", "Pierwszy próg", False, 9, 10, 19, "threshold_4x6"),
+    (20, "2027-03-01", "budowa", "Szczyt objętości fazy", False, 10, 10, 20, "tempo_2x15"),
     # --- faza 3: sprawdzian ---
-    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3", False, 6, 9, 10, 20, 9, "hills_10"),
-    (22, "2027-03-15", "sprawdzian", "Lżejszy tydzień + test 10 km w sobotę", True, 0, 7, 5, 0, 4, "race10"),
-    (23, "2027-03-22", "sprawdzian", "Najdłuższy bieg planu", False, 6, 11, 10, 21, 6, "threshold_3x10"),
-    (24, "2027-03-29", "sprawdzian", "Długi progresywny", False, 6, 11, 9, 18, 8, "progressive_40"),
-    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień", False, 6, 10, 9, 18, 5, "threshold_5x5"),
+    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3", False, 9, 10, 20, "hills_10"),
+    (22, "2027-03-15", "sprawdzian", "Lżejszy tydzień + test 10 km w sobotę", True, 7, 5, 0, "race10"),
+    (23, "2027-03-22", "sprawdzian", "Najdłuższy bieg planu", False, 10, 10, 21, "threshold_3x10"),
+    (24, "2027-03-29", "sprawdzian", "Długi progresywny", False, 10, 9, 18, "progressive_40"),
+    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień", False, 10, 9, 18, "threshold_5x5"),
 ]
 
 ACCENTS = {
@@ -176,51 +216,52 @@ def _run(d: date, km: float, title: str | None = None, note: str | None = None,
             note or "Tętno 136–151. Przerwy marszowe pod górkę są OK.")
 
 
+GYM_NOTE = ("Zakres i RIR przy każdym ćwiczeniu. Ciężar dokładasz, gdy we wszystkich "
+            "seriach dojdziesz do górnej granicy przy tym samym RIR. Zapisuj kg × powt. @ RIR.")
+
+
 def _week_sessions(spec: tuple) -> list[tuple]:
-    week, monday, phase, _desc, light, mon, tue, thu, sat, sun, accent = spec
+    week, monday, _phase, _desc, light, tue, thu, sat, accent = spec
     m = date.fromisoformat(monday)
     day = lambda i: m + timedelta(days=i)  # noqa: E731
-    late = phase in ("budowa", "sprawdzian")
+    lzej = " (lżej)" if light else ""
     out: list[tuple] = []
 
-    # poniedzialek
-    if mon:
-        out.append(_run(day(0), mon, f"Bieg regeneracyjny {mon:g} km",
-                        "Z1–Z2, tętno do 145. Luźno po weekendzie."))
-    else:
-        out.append((day(0).isoformat(), "mobility", "Mobility 30 min + spacer",
-                    None, 30, MOBILITY_NOTE))
+    # poniedzialek: silownia A
+    out.append((day(0).isoformat(), "strength_a", f"Siłownia A: nogi + zawias{lzej}",
+                None, 65, "Martwy ciąg: RIR 3–4, technika przed ciężarem, neutralny kręgosłup. "
+                + GYM_NOTE, strength_a(week, light)))
 
-    # wtorek: akcent albo bieg Z2
-    if accent in ACCENTS:
+    # wtorek: bieg Z2 (w bazie z przebiezkami)
+    if accent == "strides":
         kind, title, note = ACCENTS[accent]
         out.append(_run(day(1), tue, title, note, kind))
-    elif accent == "race10" or accent == "test" or accent is None:
+    else:
         out.append(_run(day(1), tue))
 
-    # sroda: silownia A
-    out.append((day(2).isoformat(), "strength_a",
-                f"Siłownia A: nogi + zawias + core{' (lżej)' if light else ''}",
-                None, 60, "Martwy ciąg: technika przed ciężarem, RPE ≤ 7, neutralny kręgosłup.",
-                strength_a(week, light)))
+    # sroda: silownia B
+    out.append((day(2).isoformat(), "strength_b", f"Siłownia B: góra + core{lzej}",
+                None, 70, "Wyciskanie pierwsze, przerwa 3 min. " + GYM_NOTE,
+                strength_b(week, light)))
 
-    # czwartek: bieg (albo test tlenowy) + w fazie 2-3 silownia B tego samego dnia
+    # czwartek: akcent, test tlenowy albo bieg Z2
     if accent == "test":
         out.append((day(3).isoformat(),) + TEST_AEROBIC[:1] + (TEST_AEROBIC[1], thu,
                                                               round(thu * 7.5), TEST_AEROBIC[2]))
+    elif accent in ACCENTS and accent != "strides":
+        kind, title, note = ACCENTS[accent]
+        out.append(_run(day(3), thu, title, note, kind))
     else:
         out.append(_run(day(3), thu))
 
-    b_day = day(3) if late else day(4)
-    out.append((b_day.isoformat(), "strength_b",
-                f"Siłownia B: góra + core{' (lżej)' if light else ''}",
-                None, 55, "Po biegu, jeśli tego samego dnia." if late else None,
-                strength_b(week, light)))
-
-    # piatek w fazie 2-3 wolny
-    if late:
-        out.append((day(4).isoformat(), "mobility", "Wolne + mobility 15 min",
-                    None, 15, "Dzień przed długim biegiem: sen, jedzenie, nawodnienie."))
+    # piatek: silownia C - dodatek; w lzejszym tygodniu tylko mobility (deload)
+    if light:
+        out.append((day(4).isoformat(), "mobility", "Mobility 30 min (lżejszy tydzień)",
+                    None, 30, MOBILITY_NOTE))
+    else:
+        out.append((day(4).isoformat(), "strength_c", "Siłownia C: całe ciało lżej (dodatkowa)",
+                    None, 55, "Dzień przed długim biegiem: RIR 3, bez ciężkiego zawiasu. "
+                    "W ciężkim tygodniu odpuść ją jako pierwszą.", strength_c(week)))
 
     # sobota
     if accent == "race10":
@@ -236,10 +277,9 @@ def _week_sessions(spec: tuple) -> list[tuple]:
         out.append((day(5).isoformat(), "long", f"Długi bieg {sat:g} km", sat,
                     round(sat * 7.8), note))
 
-    # niedziela
-    if sun:
-        out.append(_run(day(6), sun, f"Bieg regeneracyjny {sun:g} km",
-                        "Z1, tętno do 140, bardzo luźno."))
+    # niedziela: wolne od treningu
+    out.append((day(6).isoformat(), "mobility", "Wolne + rozciąganie 30 min",
+                None, 30, MOBILITY_NOTE))
     return out
 
 
@@ -276,13 +316,13 @@ def _build() -> list[tuple]:
 
     # --- tydzien 26: zejscie przed testami (plan konczy sie 16.04) ---
     s += [
-        ("2027-04-12", "mobility", "Mobility 30 min + spacer", None, 30, MOBILITY_NOTE),
+        ("2027-04-12", "strength_a", "Siłownia A: ostatnia w planie (lżej)", None, 50,
+         "70% ciężarów z poprzednich tygodni, RIR 4.", strength_a(26, light=True)),
         _run(date(2027, 4, 13), 6, "Bieg Z2 6 km + 4×20 s przebieżki"),
-        ("2027-04-14", "strength_a", "Siłownia A: ostatnia w planie (lżej)", None, 50,
-         "70% ciężarów z poprzednich tygodni.", strength_a(26, light=True)),
+        ("2027-04-14", "strength_b", "Siłownia B: ostatnia w planie (lżej)", None, 50,
+         "70% ciężarów z poprzednich tygodni, RIR 4.", strength_b(26, light=True)),
         _run(date(2027, 4, 15), 5, "Bieg Z2 5 km"),
-        ("2027-04-16", "strength_b", "Siłownia B: ostatnia w planie (lżej)", None, 45,
-         "Koniec planu Feniks.", strength_b(26, light=True)),
+        ("2027-04-16", "mobility", "Mobility 30 min — koniec planu Feniks", None, 30, MOBILITY_NOTE),
         # --- testy ---
         ("2027-04-17", "mobility", "Pomiary ciała + rozciąganie", None, 30,
          "Rano na czczo: waga i obwody na stronie Pomiary — porównanie z 15.10.2026."),
@@ -310,6 +350,12 @@ WEEKS = [
 ]
 
 RULES = [
+    "Jedna sesja dziennie. Tydzień minimum: siłownia A + B + długi bieg + 1 spokojny bieg. "
+    "Siłownia C i drugi bieg to dodatki — odpuszczasz je pierwsze.",
+    "Siłownia: zakres + RIR przy każdym ćwiczeniu. Ciężar w górę dopiero, gdy wszystkie serie "
+    "dojdą do górnej granicy przy tym samym RIR. Martwy ciąg i RDL zawsze RIR 3–4.",
+    "Przerwy: wyciskanie, podciąganie, martwy, przysiad 2,5–3 min; pozostałe złożone 1,5–2 min; "
+    "izolacje i core 45–60 s. Brakuje czasu — usuń ćwiczenie, nie skracaj przerw.",
     "Codziennie 10–15 min: McGill big 3 (curl-up, plank boczny, bird dog) + biodra (couch stretch, 90/90).",
     "80% biegania w Z2 (136–151). Jeśli tętno ucieka — zwolnij albo maszeruj, tempo nie ma znaczenia.",
     "Martwy ciąg: technika przed ciężarem, RPE ≤ 7–8, bez maksów. Następny etap dopiero po 2 tygodniach bez dolegliwości.",

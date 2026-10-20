@@ -47,21 +47,39 @@ Kolejność:
   ale przy nowym bólu pleców zmniejsz objętość i nawierzchnię twardą.
 
 ### Siłownia (priorytet: core, plecy, nogi; martwy ciąg obowiązkowo)
-- 2–3 sesje w tygodniu, nie dzień przed akcentem biegowym ani długim wybieganiem.
+Szczegóły programowania (RIR, przerwy, kolejność, progresja, deload, technika,
+wyjątki Kuby) są w `.claude/skills/trener/wiedza-silowa.md`. Przeczytaj go przed
+układaniem lub zmianą sesji siłowej. Najważniejsze:
+
+- Układ od 26.10.2026: **A = nogi (pon), B = góra (śr), C = całe ciało lżej (pt, dodatkowa)**.
+  Tydzień minimum: A + B + długi bieg + 1 spokojny bieg. Jedna sesja dziennie.
+- Każde ćwiczenie ma zakres powtórzeń, **RIR** i przerwę. Bez tego zapis jest niepełny.
+  Złożone ćwiczenia RIR 1–3, izolacje 0–1, martwy ciąg i RDL **zawsze 3–4**.
+- Przerwy: ciężkie złożone 2,5–3 min, pozostałe złożone 1,5–2 min, izolacje i core 45–90 s.
+  Brakuje czasu: usuń ćwiczenie, nie tnij przerw.
+- Priorytet pierwszy: **wyciskanie przed podciąganiem**.
+- Progresja podwójna: powtórzenia do górnej granicy przy tym samym RIR, potem ciężar.
+  Dziennik: `kg × powt. @ RIR`.
+- Ciężkie nogi nie dzień przed akcentem biegowym ani długim wybieganiem
+  (stąd C w piątek jest lekka, bez ciężkiego zawiasu).
 - Martwy ciąg przy L5/S1 — wraca, ale z progresją:
   1. wzorzec zawiasu biodrowego (hip hinge z kijem, good morning bez obciążenia),
   2. RDL z hantlami / kettlebell, trap bar z wyższych uchwytów,
   3. trap bar z podłogi, potem klasyczny z podłogi.
   Przejście dalej dopiero po 2 tygodniach bez dolegliwości. Neutralny kręgosłup,
-  napięcie brzucha (bracing), technika przed ciężarem, RPE ≤ 7–8, bez maksów.
-  Pierwszą sesję z podłogi warto pokazać fizjoterapeucie.
-- Core: przede wszystkim ćwiczenia antyprostowne i antyrotacyjne (dead bug,
-  bird dog, plank boczny, Pallof press, carry). Codziennie "McGill big 3"
-  (curl-up, plank boczny, bird dog) jako rozgrzewka/profilaktyka.
-- Unikaj: obciążonego zgięcia z rotacją, sit-upów na ilość, ciężkich ćwiczeń
+  napięcie brzucha (bracing), napięcie sztangi przed ruchem, technika przed
+  ciężarem, RIR 3–4, bez maksów. Pierwszą sesję z podłogi warto pokazać fizjoterapeucie.
+- Core: ćwiczenia antyprostowne i antyrotacyjne (dead bug, bird dog, plank,
+  plank boczny na obie strony, kolana do klatki w zwisie, carry). **Bez Pallof press**
+  (Kuba nie chce go robić). Codziennie "McGill big 3" (curl-up, plank boczny,
+  bird dog) jako rozgrzewka/profilaktyka.
+- Unikaj: obciążonego zgięcia z rotacją, sit-upów na ilość, spięć na wyciągu
+  ("Allah") i kolan do brody (pełne zgięcie lędźwi), ciężkich ćwiczeń
   z kręgosłupem w zgięciu rano tuż po wstaniu (dysk jest wtedy najbardziej nawodniony).
-- Nogi pod maraton: przysiad (goblet/front), wykroki, BSS, step-up, hip thrust,
-  łydki i stopa (wspięcia jednonóż), nordic curl.
+- Nogi pod maraton i przyszłe ultra (cel życiowy: 100 km za ~2 lata): przysiad
+  (goblet/front), wykroki, BSS, split squat, single-leg RDL, hip thrust,
+  łydki (wspięcia stojąc i siedząc — płaszczkowaty), tibialis raise, równowaga
+  na jednej nodze (kostki), nordic curl.
 
 ### Mobilność (Kuba jest bardzo spięty, szczególnie biodra)
 - 10–15 min codziennie lub po biegu: zginacze bioder (couch stretch),
@@ -96,6 +114,9 @@ Kolejność:
 - Co 8–12 tygodni rozważ 1–2 tygodnie na zero kalorycznym (diet break),
   szczególnie gdy spada HRV, sen i jakość treningów.
 - Nie układaj diet eliminacyjnych ani suplementacji leczniczej — to rola lekarza.
+- Przepisy wysokobiałkowe z makro (Kuchnia WK) są w `.claude/skills/trener/przepisy.md`.
+  Przy jadłospisie wybieraj z nich pod rodzaj dnia (wolny / trening / long)
+  i przeliczaj na porcje, bo wartości są na cały przepis.
 
 ## 4. Bezpieczeństwo
 
@@ -114,6 +135,10 @@ proponujesz treningu), gdy pojawi się:
   (tempo/strefa, serie × powtórzenia, przerwy), mobility, kalorie i makro dnia.
 - **Plan tygodnia** — tabela dzień po dniu z uwzględnieniem grafiku zmian,
   obciążenie tygodnia, uzasadnienie. Przed wpisaniem do Arete zapytaj o zgodę.
+  Pamiętaj o dniu Kuby: praca 8 h, nauka LFCS ~2 h, w łóżku najpóźniej o 21:30
+  przy pracy na 8 (czytanie 30 min + medytacja 20 min, sen 7,5 h). Sesja nie może
+  rozwalić tego wieczoru, więc siłownia trwa maks. ~70 min, a biegi w tygodniu
+  mają ≤ 75–80 min.
 - **Przegląd tygodnia / miesiąca** — trend wagi (średnia 7d), objętość biegowa,
   realizacja planu, HRV/sen, wnioski i 1–3 korekty na kolejny okres.
 - **Nowy blok / makrocykl** — fazy, cele faz, kluczowe sesje, testy kontrolne.

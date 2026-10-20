@@ -25,6 +25,7 @@ KIND_TO_TYPE = {
     "race": WorkoutType.run,
     "strength_a": WorkoutType.strength,
     "strength_b": WorkoutType.strength,
+    "strength_c": WorkoutType.strength,
     "mobility": WorkoutType.mobility,
     "walk": WorkoutType.other,
     "off": WorkoutType.other,
@@ -126,7 +127,7 @@ def import_plan(db: Session, replace: bool = True) -> dict:
         longs = [s[3] or 0 for s in week_sessions if s[1] in ("long", "mp")]
         row.target_long_run_km = max(longs) if longs else None
         row.target_strength_sessions = sum(1 for s in week_sessions
-                                           if s[1] in ("strength_a", "strength_b"))
+                                           if s[1] in ("strength_a", "strength_b", "strength_c"))
         weeks += 1
 
     db.commit()
@@ -366,7 +367,7 @@ def remaining_from_plan(db: Session, today: date) -> list[str]:
     kind_to_key = {
         "long": "long_run", "mp": "intensity", "easy": "easy_run",
         "tempo": "intensity", "test": "intensity",
-        "strength_a": "strength", "strength_b": "strength",
+        "strength_a": "strength", "strength_b": "strength", "strength_c": "strength",
         "mobility": "mobility", "walk": "mobility",
         # start ma sztywna date - nie trafia do koszyka, z ktorego silnik wybiera
         # dowolny dzien tygodnia (inaczej w czwartek proponowalby "dlugi bieg")

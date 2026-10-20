@@ -69,6 +69,45 @@ def test_deadlift_progression_stages():
     assert "klasyczny" in stage(20)
 
 
+def test_one_session_per_day_in_new_layout():
+    """Od 26.10 jedna sesja dziennie (praca + nauka LFCS)."""
+    per_day = defaultdict(int)
+    for s in SESSIONS:
+        if s[0] >= "2026-10-26":
+            per_day[s[0]] += 1
+    assert max(per_day.values()) == 1
+
+
+def test_three_gyms_and_three_runs_in_full_week():
+    week = [s for s in SESSIONS if "2026-11-16" <= s[0] <= "2026-11-22"]
+    kinds = [s[1] for s in week]
+    assert sorted(k for k in kinds if k.startswith("strength")) == \
+        ["strength_a", "strength_b", "strength_c"]
+    assert sum(1 for k in kinds if k in RUN_KINDS) == 3
+
+
+def test_light_week_drops_gym_c():
+    week = [s[1] for s in SESSIONS if "2026-11-09" <= s[0] <= "2026-11-15"]
+    assert "strength_c" not in week and "strength_a" in week and "strength_b" in week
+
+
+def test_every_gym_item_has_rest_and_rir_note():
+    for w in (2, 10, 20):
+        for item in P.strength_a(w) + P.strength_b(w) + P.strength_c(w):
+            assert len(item) == 6 and item[4] >= 30 and item[5], item
+
+
+def test_bench_first_with_long_rest_and_pullups_after():
+    b = P.strength_b(5)
+    assert "wyciskanie" in b[0][0].lower() and b[0][4] >= 180
+    assert "podciaganie" in b[1][0].lower() and b[1][4] >= 150
+
+
+def test_deadlift_never_close_to_failure():
+    for w in range(3, 27):
+        assert "RIR 3" in P.strength_a(w)[0][5]
+
+
 def test_day_kind_and_targets():
     rest = Decision(rest_day=True, workout_key="mobility", workout_label="")
     long = Decision(rest_day=False, workout_key="long_run", workout_label="")

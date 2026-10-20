@@ -400,6 +400,8 @@ def build_strength(title: str, exercises: list[tuple],
         name, sets, amount = item[0], item[1], item[2]
         mode = item[3] if len(item) > 3 else "reps"
         rest_s = float(item[4]) if len(item) > 4 else 90.0
+        # zakres powtorzen i RIR z planu - zegarek dostaje jedna liczbe, reszta w opisie
+        note = item[5] if len(item) > 5 and item[5] else None
 
         hit = find_in_catalog(name)
         if hit:
@@ -415,7 +417,7 @@ def build_strength(title: str, exercises: list[tuple],
         group_order = order
         order += 1
 
-        work = step(order, "interval", name,
+        work = step(order, "interval", f"{name} · {note}"[:100] if note else name,
                     end_condition="time" if mode == "time" else "reps",
                     end_value=float(amount))
         work["childStepId"] = child
@@ -430,7 +432,8 @@ def build_strength(title: str, exercises: list[tuple],
             work["weightValue"] = float(kg)
         order += 1
 
-        rest = step(order, "rest", f"Przerwa {int(rest_s)} s",
+        rest_label = f"{rest_s / 60:g} min" if rest_s >= 120 else f"{int(rest_s)} s"
+        rest = step(order, "rest", f"Przerwa {rest_label}",
                     end_condition="time", end_value=rest_s)
         rest["childStepId"] = child
         order += 1
@@ -500,7 +503,7 @@ def build_from_spec(spec: dict) -> dict:
     d = date.fromisoformat(spec["date"])
     stamped = f"{d.strftime('%d.%m')} {spec['title']}"
     kind = spec["kind"]
-    if kind in ("strength_a", "strength_b"):
+    if kind in ("strength_a", "strength_b", "strength_c"):
         items = spec.get("items")
         exercises = [tuple(i) for i in items] if items else \
             (SESSION_A if kind == "strength_a" else SESSION_B)
@@ -700,7 +703,7 @@ def main():
         if kind in ("easy", "long", "mp", "race", "tempo", "test"):
             payload = build_run(stamped, s.get("distance_km"), s.get("duration_min"), kind,
                                 s.get("notes"))
-        elif kind in ("strength_a", "strength_b") and s.get("items"):
+        elif kind in ("strength_a", "strength_b", "strength_c") and s.get("items"):
             # cwiczenia przypisane do sesji w planie (Feniks: zaleza od tygodnia)
             payload = build_strength(stamped, [tuple(i) for i in s["items"]])
         elif kind == "strength_a":

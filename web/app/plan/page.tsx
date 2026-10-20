@@ -42,12 +42,12 @@ type Plan = {
 const KIND_LABEL: Record<string, string> = {
   long: "Długi bieg", easy: "Spokojny", mp: "Tempo maratońskie",
   tempo: "Akcent", test: "Test",
-  strength_a: "Siłownia A", strength_b: "Siłownia B",
+  strength_a: "Siłownia A", strength_b: "Siłownia B", strength_c: "Siłownia C",
   mobility: "Mobility", walk: "Spacer", race: "Start",
 };
 const KIND_COLOR: Record<string, string> = {
   long: C.laurel, easy: C.go, mp: C.halt, race: C.halt, tempo: C.halt, test: C.sky,
-  strength_a: C.sky, strength_b: C.sky, mobility: C.muted, walk: C.muted,
+  strength_a: C.sky, strength_b: C.sky, strength_c: C.sky, mobility: C.muted, walk: C.muted,
 };
 
 const DOW = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
@@ -240,7 +240,15 @@ export default function PlanPage() {
                               <span className="text-muted w-14 shrink-0">
                                 {it[1]}× {it[2]}{it[3] === "time" ? " s" : ""}
                               </span>
-                              <span>{it[0]}</span>
+                              <span className="flex-1 min-w-0">
+                                {it[0]}
+                                {it[5] && <span className="text-muted"> · {it[5]}</span>}
+                              </span>
+                              {it[4] != null && (
+                                <span className="text-muted shrink-0">
+                                  przerwa {Number(it[4]) >= 120 ? `${Number(it[4]) / 60} min` : `${it[4]} s`}
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>

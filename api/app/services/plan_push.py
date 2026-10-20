@@ -27,9 +27,10 @@ from ..timeutil import utcnow
 from . import decision_engine as engine
 
 RUN_KINDS = ("easy", "long", "tempo", "test", "mp")
-STRENGTH_KINDS = ("strength_a", "strength_b")
+STRENGTH_KINDS = ("strength_a", "strength_b", "strength_c")
 KIND_TO_KEY = {"long": "long_run", "tempo": "intensity", "test": "intensity", "mp": "intensity",
-               "easy": "easy_run", "strength_a": "strength", "strength_b": "strength"}
+               "easy": "easy_run", "strength_a": "strength", "strength_b": "strength",
+               "strength_c": "strength"}
 
 
 def kind_of(w: Workout) -> str:
