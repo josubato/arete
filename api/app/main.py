@@ -49,6 +49,10 @@ async def lifespan(app: FastAPI):
         ("workouts", "pushed_workout_id", "VARCHAR(64)"),
         ("workouts", "pushed_signature", "VARCHAR(64)"),
         ("workouts", "pushed_at", "TIMESTAMPTZ"),
+        ("workouts", "garmin_workout_id", "VARCHAR(64)"),
+        ("workouts", "matched_activity_id", "VARCHAR(64)"),
+        ("workouts", "done_kind", "VARCHAR(16)"),
+        ("daily_metrics", "fetched_at", "TIMESTAMPTZ"),
     ]
     with engine.begin() as conn:
         for table, col, coltype in new_columns:

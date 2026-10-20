@@ -22,9 +22,23 @@ type Status = {
 };
 
 type Gaps = { from: string | null; to: string; days: string[]; count: number };
-type Day = { date: string; metrics: "full" | "partial" | "none"; activities: number };
+type Day = { date: string; metrics: "full" | "partial" | "stale" | "none"; activities: number };
 type Coverage = { from: string; to: string; days: Day[];
-                  summary: { full: number; partial: number; none: number } };
+                  summary: { full: number; partial: number; stale: number; none: number } };
+
+// zdarzenie po kazdym zakonczonym przebiegu synchronizacji - strony
+// nasluchuja go i pobieraja swieze dane bez przeladowania
+export const SYNCED_EVENT = "arete:synced";
+
+export function useOnSynced(cb: () => void) {
+  const ref = useRef(cb);
+  ref.current = cb;
+  useEffect(() => {
+    const h = () => ref.current();
+    window.addEventListener(SYNCED_EVENT, h);
+    return () => window.removeEventListener(SYNCED_EVENT, h);
+  }, []);
+}
 
 const COVERAGE_DAYS = 120;
 const DEMON_TIMEOUT_MIN = 3;   // po tylu minutach bez reakcji pokazujemy podpowiedz
@@ -43,9 +57,12 @@ function ago(min: number | null): string {
   return d === 1 ? "wczoraj" : `${d} dni temu`;
 }
 
-const CELL: Record<Day["metrics"], string> = { full: C.go, partial: C.laurel, none: C.line };
+const CELL: Record<Day["metrics"], string> = {
+  full: C.go, partial: C.laurel, stale: C.sky, none: C.line,
+};
 const CELL_PL: Record<Day["metrics"], string> = {
-  full: "pełne metryki", partial: "niepełne metryki", none: "brak metryk",
+  full: "pełne metryki", partial: "niepełne metryki",
+  stale: "pobrany przed końcem dnia — do odświeżenia", none: "brak metryk",
 };
 
 /*
@@ -100,12 +117,18 @@ export function SyncStatus() {
     return () => clearInterval(t);
   }, [showLog, active, loadLog]);
 
-  // po zakonczeniu przebiegu odswiez mape dni
-  const wasActive = useRef(false);
+  // po zakonczeniu przebiegu odswiez mape dni i daj znac stronie. Koniec
+  // poznajemy po zmianie last_run_at, nie po "trwa" -> "nie trwa": krotki
+  // przebieg z harmonogramu potrafi zmiescic sie miedzy dwoma odpytaniami.
+  const lastRun = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (wasActive.current && !active) { loadCoverage(); loadLog(); loadGaps(); }
-    wasActive.current = active;
-  }, [active, loadCoverage, loadLog, loadGaps]);
+    if (!s) return;
+    const prev = lastRun.current;
+    lastRun.current = s.last_run_at;
+    if (prev === undefined || prev === s.last_run_at) return;
+    loadCoverage(); loadLog(); loadGaps();
+    window.dispatchEvent(new Event(SYNCED_EVENT));
+  }, [s, loadCoverage, loadLog, loadGaps]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -135,7 +158,7 @@ export function SyncStatus() {
     if (!gaps || gaps.count === 0) return;
     const first = gaps.days[0], last = gaps.days[gaps.days.length - 1];
     const min = Math.max(1, Math.round(gaps.count * 4 / 60));
-    if (!confirm(`Pobrać ${gaps.count} dni bez danych (${short(first)}–${short(last)})? Potrwa ok. ${min} min.`)) return;
+    if (!confirm(`Pobrać ${gaps.count} dni do uzupełnienia (${short(first)}–${short(last)})? Potrwa ok. ${min} min.`)) return;
     setOpen(true);
     request({ from: first, to: gaps.to, onlyMissing: true, skipPartial: true });
   };
@@ -178,7 +201,7 @@ export function SyncStatus() {
         <div className="flex gap-2 shrink-0">
           {gaps && gaps.count > 0 && (
             <button onClick={fillGaps} disabled={active}
-              title={`Dni bez danych: ${gaps.days.slice(0, 8).join(", ")}${gaps.count > 8 ? "…" : ""}`}
+              title={`Dni bez danych albo pobrane przed końcem dnia: ${gaps.days.slice(0, 8).join(", ")}${gaps.count > 8 ? "…" : ""}`}
               className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40"
               style={{ borderColor: C.laurel, color: C.laurel }}>
               Uzupełnij luki ({gaps.count})
@@ -215,6 +238,8 @@ export function SyncStatus() {
                 <p className="text-xs text-muted">
                   <span style={{ color: C.go }}>{cov.summary.full} pełnych</span>
                   {" · "}<span style={{ color: C.laurel }}>{cov.summary.partial} niepełnych</span>
+                  {cov.summary.stale > 0 && <>
+                    {" · "}<span style={{ color: C.sky }}>{cov.summary.stale} do odświeżenia</span></>}
                   {" · "}{cov.summary.none} pustych
                 </p>
               )}
@@ -245,8 +270,9 @@ export function SyncStatus() {
               </div>
             ) : <p className="text-xs text-muted">Wczytuję…</p>}
             <p className="text-[11px] text-muted mt-2">
-              Zielony: sen, HRV i tętno spoczynkowe. Żółty: część danych (np. dziś przed nocą).
-              Kropka: zapisany trening. Kliknij dzień, żeby zacząć zakres; kliknij późniejszy,
+              Zielony: sen, HRV, tętno spoczynkowe i kroki. Żółty: część danych (np. noc bez
+              zegarka). Niebieski: dzień pobrany przed swoim końcem (np. rano) — kroki i kalorie
+              są niepełne, więc pobierze się jeszcze raz. Kropka: zapisany trening. Kliknij dzień, żeby zacząć zakres; kliknij późniejszy,
               żeby go zakończyć.
             </p>
           </div>

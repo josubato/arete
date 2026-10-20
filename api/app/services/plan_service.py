@@ -138,36 +138,136 @@ def import_plan(db: Session, replace: bool = True) -> dict:
             "weeks": weeks, "plan": P.PLAN_NAME}
 
 
+# kategorie cwiczen Garmina (summarizedExerciseSets) -> gora / dol ciala.
+# Brzuch, plank, cardio i rozgrzewka nie rozstrzygaja, ktora to silownia.
+UPPER_CATEGORIES = {
+    "BENCH_PRESS", "CURL", "FLYE", "LATERAL_RAISE", "PULL_UP", "PUSH_UP", "ROW",
+    "SHOULDER_PRESS", "SHOULDER_STABILITY", "SHRUG", "TRICEPS_EXTENSION",
+}
+LOWER_CATEGORIES = {
+    "CALF_RAISE", "DEADLIFT", "HIP_RAISE", "HIP_SWING", "LEG_CURL", "LUNGE", "SQUAT",
+}
+
+
+def kind_of(w: Workout) -> str:
+    if w.exercises and isinstance(w.exercises, list) and w.exercises:
+        return w.exercises[0].get("plan_kind", "easy")
+    return "easy"
+
+
+def strength_kind_from_sets(sets: list[dict]) -> str | None:
+    """Silownia A (nogi) albo B (gora) po seriach wykrytych przez zegarek."""
+    upper = sum(s.get("sets") or 0 for s in sets if s.get("category") in UPPER_CATEGORIES)
+    lower = sum(s.get("sets") or 0 for s in sets if s.get("category") in LOWER_CATEGORIES)
+    if upper >= 2 * lower and upper > 0:
+        return "strength_b"
+    if lower >= 2 * upper and lower > 0:
+        return "strength_a"
+    return None  # mieszany trening (np. cale cialo) - nie rozstrzygamy
+
+
+def classify_strength(a: Workout, pushed_kinds: dict[str, str]) -> str | None:
+    """
+    Co faktycznie zrobiono na silowni. Kolejnosc: trening z zegarka
+    (id wyslanej sesji planu) -> cwiczenia wykryte przez zegarek -> tytul.
+    """
+    if a.garmin_workout_id and a.garmin_workout_id in pushed_kinds:
+        return pushed_kinds[a.garmin_workout_id]
+    sets = (a.exercises[0].get("garmin_sets") if a.exercises and isinstance(a.exercises, list)
+            and isinstance(a.exercises[0], dict) else None)
+    if sets:
+        kind = strength_kind_from_sets(sets)
+        if kind:
+            return kind
+    title = (a.title or "").lower()
+    if "siłownia a" in title or "silownia a" in title:
+        return "strength_a"
+    if "siłownia b" in title or "silownia b" in title:
+        return "strength_b"
+    return None
+
+
 def match_completed(db: Session, tolerance_days: int = 1) -> dict:
     """
     Dopasowuje wykonane treningi z Garmina do zaplanowanych sesji.
-    Zaplanowany bieg zostaje oznaczony jako wykonany, jesli tego samego dnia
-    (lub w ramach tolerancji) jest trening tego samego typu.
+
+    Sesja jest wykonana, jesli tego samego dnia (lub w ramach tolerancji,
+    najpierw najblizszy dzien) jest trening tego samego typu. Silownia musi
+    sie jeszcze zgadzac rodzajem: zrobiona B w dniu A to zamiana - sesja A
+    zostaje niezaliczona, a w `done_kind` zapisujemy, co zrobiono.
+
+    Dopasowanie liczy sie od nowa dla calego aktywnego planu, wiec poprawka
+    reguly (albo zamiana sesji) naprawia tez wczesniejsze, bledne zaliczenia.
     """
+    today = local_today()
     planned = db.execute(
-        select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False))
+        select(Workout).where(Workout.planned.is_(True), Workout.date >= P.PLAN_START,
+                              Workout.date <= today)
         .order_by(Workout.date)
     ).scalars().all()
+    pushed_kinds = {w.pushed_workout_id: kind_of(w) for w in db.execute(
+        select(Workout).where(Workout.planned.is_(True), Workout.pushed_workout_id.is_not(None))
+    ).scalars().all()}
 
     done = db.execute(
-        select(Workout).where(Workout.planned.is_(False), Workout.completed.is_(True))
+        select(Workout).where(Workout.planned.is_(False), Workout.completed.is_(True),
+                              Workout.date >= P.PLAN_START - timedelta(days=tolerance_days))
     ).scalars().all()
 
-    used: set = set()
-    matched = 0
     for p in planned:
-        if p.date > local_today():
+        p.completed, p.matched_activity_id, p.done_kind = False, None, None
+
+    used: set = set()
+    matched, swapped = 0, 0
+    for p in planned:
+        cands = sorted((a for a in done if a.id not in used and a.type == p.type
+                        and abs((a.date - p.date).days) <= tolerance_days),
+                       key=lambda a: abs((a.date - p.date).days))
+        if not cands:
             continue
-        for a in done:
-            if a.id in used or a.type != p.type:
+        a = cands[0]
+        used.add(a.id)
+        p.matched_activity_id = a.garmin_activity_id or str(a.id)
+        want = kind_of(p)
+        if want in ("strength_a", "strength_b"):
+            got = classify_strength(a, pushed_kinds)
+            p.done_kind = got
+            if got and got != want:
+                swapped += 1
                 continue
-            if abs((a.date - p.date).days) <= tolerance_days:
-                p.completed = True
-                used.add(a.id)
-                matched += 1
-                break
+        p.completed = True
+        matched += 1
     db.commit()
-    return {"matched": matched}
+    return {"matched": matched, "swapped": swapped}
+
+
+def realign_swap(db: Session, session_id: str) -> dict | None:
+    """
+    Zamiana po fakcie: w dniu sesji A zrobiono B (albo odwrotnie). Zamienia
+    daty tej sesji i najblizszej niewykonanej sesji zrobionego rodzaju w tym
+    samym tygodniu - plan zgadza sie z tym, co zrobiono, a pominieta silownia
+    wskakuje na termin tamtej.
+    """
+    p = db.get(Workout, session_id)
+    if p is None or not p.planned or not p.done_kind or p.done_kind == kind_of(p):
+        return None
+    week_start = p.date - timedelta(days=p.date.weekday())
+    week_end = week_start + timedelta(days=6)
+    others = db.execute(
+        select(Workout).where(Workout.planned.is_(True), Workout.completed.is_(False),
+                              Workout.id != p.id,
+                              Workout.date >= week_start, Workout.date <= week_end)
+        .order_by(Workout.date)
+    ).scalars().all()
+    q = next((w for w in others if kind_of(w) == p.done_kind and w.date > p.date), None) \
+        or next((w for w in others if kind_of(w) == p.done_kind), None)
+    if q is None:
+        return {"swapped": False, "reason": "W tym tygodniu nie ma drugiej sesji do zamiany."}
+    p.date, q.date = q.date, p.date
+    db.commit()
+    result = match_completed(db)
+    return {"swapped": True, "moved_to": p.date.isoformat(), "title": p.title,
+            "now_on": q.date.isoformat(), "now_title": q.title, **result}
 
 
 def plan_status(db: Session) -> dict:
@@ -180,11 +280,6 @@ def plan_status(db: Session) -> dict:
     ).scalars().all()
     if not sessions:
         return {"imported": False, "name": P.PLAN_NAME}
-
-    def kind_of(w: Workout) -> str:
-        if w.exercises and isinstance(w.exercises, list) and w.exercises:
-            return w.exercises[0].get("plan_kind", "easy")
-        return "easy"
 
     def items_of(w: Workout) -> list | None:
         if w.exercises and isinstance(w.exercises, list) and w.exercises:
@@ -204,9 +299,18 @@ def plan_status(db: Session) -> dict:
     if current_week:
         ws = date.fromisoformat(current_week["start"])
         we = date.fromisoformat(current_week["end"])
+        done_titles = {a.garmin_activity_id: a.title for a in db.execute(
+            select(Workout).where(Workout.planned.is_(False),
+                                  Workout.date >= ws - timedelta(days=1),
+                                  Workout.date <= we + timedelta(days=1))
+        ).scalars().all()}
         for w in sessions:
             if ws <= w.date <= we:
                 week_sessions.append({
+                    "id": str(w.id),
+                    "done_kind": w.done_kind,
+                    "done_title": done_titles.get(w.matched_activity_id),
+                    "swapped": bool(w.done_kind and w.done_kind != kind_of(w)),
                     "date": w.date.isoformat(),
                     "kind": kind_of(w),
                     "title": w.title,

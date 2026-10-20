@@ -61,6 +61,7 @@ class WorkoutIn(BaseModel):
     date: date
     type: str  # run|strength|mobility|other
     garmin_activity_id: str | None = None
+    garmin_workout_id: str | None = None
     title: str | None = None
     duration_min: int | None = None
     distance_km: float | None = None

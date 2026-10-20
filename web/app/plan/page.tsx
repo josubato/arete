@@ -15,6 +15,9 @@ type Session = {
   distance_km: number | null; duration_min: number | null;
   notes: string | null; completed: boolean; is_today: boolean; is_past: boolean;
   items?: (string | number)[][] | null;
+  id: string;
+  // co faktycznie zrobiono (silownia A/B) i czy to inna sesja niz w planie
+  done_kind: string | null; done_title: string | null; swapped: boolean;
 };
 
 type ZoneCard = { name: string; hr: string; pace: string; note: string; tone: "go" | "laurel" | "halt" };
@@ -63,6 +66,19 @@ export default function PlanPage() {
     setBusy(true);
     try {
       await fetch(`${API}/api/plan/import`, { method: "POST" });
+      await load();
+    } catch (e) { setErr(String(e)); }
+    setBusy(false);
+  };
+
+  // zrobiona inna silownia niz w planie - zamiana z sesja tego rodzaju w tym tygodniu
+  const realign = async (s: Session) => {
+    setBusy(true);
+    try {
+      const r = await fetch(`${API}/api/plan/realign?session_id=${s.id}`, { method: "POST" });
+      const j = await r.json();
+      if (!r.ok) setErr(j.detail ?? r.statusText);
+      else if (!j.swapped) alert(j.reason);
       await load();
     } catch (e) { setErr(String(e)); }
     setBusy(false);
@@ -147,6 +163,12 @@ export default function PlanPage() {
               z tolerancją jednego dnia.
             </p>
             <p>
+              Przy siłowni liczy się też, co faktycznie zrobiłeś: trening
+              uruchomiony z zegarka albo ćwiczenia wykryte przez zegarek (góra
+              czy nogi). Siłownia B w dniu A nie zalicza A — możesz wtedy
+              zamienić obie sesje miejscami jednym przyciskiem.
+            </p>
+            <p>
               Sesje da się przesuwać, gdy zmieni się grafik w pracy — długi
               bieg zostawiamy na dzień z dala od nocki, resztę układamy wokół.
             </p>
@@ -164,7 +186,7 @@ export default function PlanPage() {
               const d = new Date(s.date);
               return (
                 <li key={s.date + s.title}
-                    className={`py-3 flex gap-4 ${s.is_past && !s.completed ? "opacity-50" : ""}`}>
+                    className={`py-3 flex gap-4 ${s.is_past && !s.completed && !s.swapped ? "opacity-50" : ""}`}>
                   <div className="w-24 shrink-0">
                     <p className={`text-sm ${s.is_today ? "text-laurel" : ""}`}>
                       {DOW[d.getDay()].slice(0, 3)} {d.getDate()}.{d.getMonth() + 1}
@@ -183,7 +205,27 @@ export default function PlanPage() {
                           wykonane
                         </span>
                       )}
+                      {s.swapped && (
+                        <span className="text-xs px-1.5 py-0.5 rounded"
+                              style={{ color: C.laurel, border: `1px solid ${C.laurel}40` }}>
+                          zrobiono {KIND_LABEL[s.done_kind!] ?? s.done_kind}
+                        </span>
+                      )}
                     </div>
+                    {s.swapped && (
+                      <div className="mt-1.5 text-xs leading-relaxed" style={{ color: C.laurel }}>
+                        <p>
+                          Z zegarka: „{s.done_title ?? "trening siłowy"}” — to {KIND_LABEL[s.done_kind!]},
+                          a w planie była {KIND_LABEL[s.kind]}. Sesja nie jest zaliczona,
+                          bo {s.kind === "strength_a" ? "nogi" : "góra"} dalej czeka.
+                        </p>
+                        <button onClick={() => realign(s)} disabled={busy}
+                          className="mt-1.5 px-2.5 py-1 rounded border transition-colors disabled:opacity-50"
+                          style={{ borderColor: C.laurel, color: C.laurel }}>
+                          Zamień z {KIND_LABEL[s.done_kind!]} z tego tygodnia
+                        </button>
+                      </div>
+                    )}
                     {s.notes && (
                       <p className="text-muted text-xs mt-1 leading-relaxed">{s.notes}</p>
                     )}

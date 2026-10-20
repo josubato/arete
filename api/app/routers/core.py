@@ -53,6 +53,8 @@ def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_db)):
     for k, v in payload.model_dump(exclude={"date"}).items():
         if v is not None:
             setattr(row, k, v)
+    # metryki zapisuje tylko demon - kazdy zapis to swieze pobranie dnia
+    row.fetched_at = utcnow()
     db.commit()
     db.refresh(row)
     return row
@@ -305,6 +307,19 @@ def plan_sync(db: Session = Depends(get_db)):
     """Dopasowuje wykonane treningi z Garmina do zaplanowanych sesji."""
     from ..services.plan_service import match_completed
     return match_completed(db)
+
+
+@router.post("/plan/realign")
+def plan_realign(session_id: str, db: Session = Depends(get_db)):
+    """
+    Po zrobieniu innej silowni niz w planie (B zamiast A): zamienia te sesje
+    z najblizsza sesja zrobionego rodzaju w tym samym tygodniu.
+    """
+    from ..services.plan_service import realign_swap
+    result = realign_swap(db, session_id)
+    if result is None:
+        raise HTTPException(404, "To nie jest sesja planu z zamieniona silownia")
+    return result
 
 
 @router.get("/plan")
@@ -591,11 +606,11 @@ def sync_coverage(days: int = 120, date_from: date | None = None,
                   date_to: date | None = None, db: Session = Depends(get_db)):
     """
     Ktore dni maja juz dane w bazie - zeby nie pobierac drugi raz tego samego.
-    Metryki: "full" (sen + HRV + tetno spoczynkowe), "partial" (cos jest,
-    ale czegos brakuje - np. dzisiejszy dzien przed noca albo noc bez zegarka),
-    "none". Aktywnosci: liczba wykonanych treningow (bez zaplanowanych).
+    Metryki: "full", "partial", "stale" (pobrany przed koncem dnia), "none" -
+    opis w services/coverage.py. Aktywnosci: liczba wykonanych treningow.
     """
     from datetime import timedelta
+    from ..services.coverage import day_state
     end = date_to or local_today()
     start = date_from or end - timedelta(days=days - 1)
 
@@ -612,40 +627,37 @@ def sync_coverage(days: int = 120, date_from: date | None = None,
     out = []
     d = start
     while d <= end:
-        m = metrics.get(d)
-        if m is None:
-            state = "none"
-        elif m.sleep_hours and m.hrv_overnight_ms and m.rhr:
-            state = "full"
-        else:
-            state = "partial"
-        out.append({"date": d.isoformat(), "metrics": state, "activities": acts.get(d, 0)})
+        out.append({"date": d.isoformat(), "metrics": day_state(d, metrics.get(d)),
+                    "activities": acts.get(d, 0)})
         d += timedelta(days=1)
 
-    counts = {k: sum(1 for x in out if x["metrics"] == k) for k in ("full", "partial", "none")}
+    counts = {k: sum(1 for x in out if x["metrics"] == k)
+              for k in ("full", "partial", "stale", "none")}
     return {"from": start.isoformat(), "to": end.isoformat(), "days": out, "summary": counts}
 
 
 @router.get("/sync/gaps")
 def sync_gaps(db: Session = Depends(get_db)):
     """
-    Dni bez metryk od pierwszego dnia w bazie do dzis - do przycisku
-    "Uzupelnij luki". Dni niepelne (np. noc bez zegarka) nie sa luka:
-    ponowne pobranie zwykle niczego nie doda.
+    Dni do uzupelnienia od pierwszego dnia w bazie do wczoraj - do przycisku
+    "Uzupelnij luki": bez metryk albo pobrane przed koncem dnia. Dni niepelne
+    (np. noc bez zegarka) nie sa luka: ponowne pobranie niczego nie doda.
+    Dzisiaj sie nie liczy - jest zawsze w toku i pobiera go kazdy przebieg.
     """
     from datetime import timedelta
+    from ..services.coverage import day_state
     today = local_today()
     first = db.execute(select(func.min(DailyMetrics.date))).scalar()
     if first is None:
         return {"from": None, "to": today.isoformat(), "days": [], "count": 0}
 
-    have = set(db.execute(
-        select(DailyMetrics.date).where(DailyMetrics.date >= first)
-    ).scalars().all())
+    have = {m.date: m for m in db.execute(
+        select(DailyMetrics).where(DailyMetrics.date >= first)
+    ).scalars().all()}
     days = []
     d = first
-    while d <= today:
-        if d not in have:
+    while d < today:
+        if day_state(d, have.get(d)) in ("none", "stale"):
             days.append(d.isoformat())
         d += timedelta(days=1)
     return {"from": first.isoformat(), "to": today.isoformat(),

@@ -127,7 +127,8 @@ def saved_activities(stdout: str) -> int | None:
 def missing_days(start: date, end: date, include_partial: bool = True) -> list[date]:
     """
     Dni bez pelnych metryk wedlug API (albo, bez `include_partial`, tylko dni
-    bez zadnych metryk). Dzisiejszy zawsze, bo dopiero sie zapelnia.
+    bez zadnych metryk). Zawsze tez dni pobrane przed swoim koncem ("stale" -
+    np. rano, z niepelnymi krokami i kaloriami) i dzisiejszy, bo dopiero sie zapelnia.
     """
     r = requests.get(f"{API_URL}/api/sync/coverage",
                      params={"date_from": start.isoformat(), "date_to": end.isoformat()},

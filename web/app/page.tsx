@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { C, Footer, HelpTip, Meander, Tile } from "@/components/ui";
-import { SyncStatus } from "@/components/SyncStatus";
+import { SyncStatus, useOnSynced } from "@/components/SyncStatus";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -32,14 +32,18 @@ export default function Dzis() {
   const [m, setM] = useState<Metrics | null>(null);
   const [apiDown, setApiDown] = useState(false);
 
-  useEffect(() => {
+  const load = () => {
     fetch(`${API}/api/recommendation/today`)
       .then((r) => r.json()).then(setRec).catch(() => setApiDown(true));
     fetch(`${API}/api/metrics?limit=1`)
       .then((r) => r.json())
       .then((rows: Metrics[]) => rows.length && setM(rows[rows.length - 1]))
       .catch(() => {});
-  }, []);
+  };
+
+  useEffect(load, []);
+  // po synchronizacji (z przycisku albo z harmonogramu) swieze metryki i werdykt
+  useOnSynced(load);
 
   const dash = (v: number | null | undefined, digits = 0) =>
     v == null ? "—" : v.toFixed(digits);

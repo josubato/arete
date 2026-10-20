@@ -102,6 +102,19 @@ def parse_activity(a: dict) -> dict | None:
     if a.get("calories"):
         payload["calories"] = int(a["calories"])
 
+    # trening realizowany z zegarka (np. wyslana sesja planu) - po tym API
+    # rozpoznaje, czy zrobiona byla Silownia A czy B
+    if a.get("workoutId"):
+        payload["garmin_workout_id"] = str(a["workoutId"])
+    # cwiczenia wykryte przez zegarek: kategoria, serie, powtorzenia, max ciezar
+    sets = a.get("summarizedExerciseSets") or []
+    if sets:
+        payload["exercises"] = [{"garmin_sets": [
+            {"category": s.get("category"), "sub": s.get("subCategory"),
+             "sets": s.get("sets"), "reps": s.get("reps"),
+             "max_kg": round((s.get("maxWeight") or 0) / 1000, 1)}
+            for s in sets if s.get("category") not in (None, "UNKNOWN")]}]
+
     # forma biegowa - klucze wg nazewnictwa Garmin Connect
     for src, dst, cast in [
         ("averageRunningCadenceInStepsPerMinute", "cadence_spm", float),

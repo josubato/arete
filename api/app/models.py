@@ -105,6 +105,9 @@ class DailyMetrics(Base):
     race_pred_10k_s: Mapped[int | None]
     race_pred_half_s: Mapped[int | None]
     race_pred_marathon_s: Mapped[int | None]
+    # kiedy demon ostatnio pobral ten dzien z Garmina - dzien pobrany przed
+    # jego koncem (np. rano) ma niepelne kroki, kalorie i Body Battery
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Workout(Base):
@@ -133,6 +136,12 @@ class Workout(Base):
     pushed_workout_id: Mapped[str | None] = mapped_column(String(64))
     pushed_signature: Mapped[str | None] = mapped_column(String(64))
     pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # wykonany trening: ktory trening z zegarka byl realizowany (id z Garmin Connect)
+    garmin_workout_id: Mapped[str | None] = mapped_column(String(64))
+    # sesja planu: dopasowany wykonany trening i co faktycznie zrobiono
+    # (strength_a / strength_b) - inne niz w planie = zamiana, sesja niezaliczona
+    matched_activity_id: Mapped[str | None] = mapped_column(String(64))
+    done_kind: Mapped[str | None] = mapped_column(String(16))
     # forma biegowa - z czujnika w zegarku
     cadence_spm: Mapped[float | None] = mapped_column(Numeric(5, 1))
     ground_contact_ms: Mapped[float | None] = mapped_column(Numeric(5, 1))
