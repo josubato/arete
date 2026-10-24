@@ -6,3 +6,4 @@ pydantic==2.*
 pydantic-settings==2.*
 python-dateutil==2.9.*
 tzdata>=2024.1
+prometheus-fastapi-instrumentator==7.*   # GET /metrics dla Prometheusa

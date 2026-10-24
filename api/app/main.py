@@ -59,7 +59,32 @@ async def lifespan(app: FastAPI):
             conn.execute(text(
                 f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {coltype}"
             ))
+    _grafana_readonly_role()
     yield
+
+
+def _grafana_readonly_role() -> None:
+    """
+    Rola tylko do odczytu dla Grafany (dashboard zdrowia czyta Postgresa wprost).
+    Tworzona, gdy jest GRAFANA_DB_PASSWORD. Idempotentne - przy kazdym starcie
+    tylko odswieza haslo i uprawnienia, takze do tabel dodanych pozniej.
+    """
+    import os
+
+    from sqlalchemy import text
+
+    password = os.getenv("GRAFANA_DB_PASSWORD")
+    if not password:
+        return
+    # ALTER ROLE ... PASSWORD nie przyjmuje parametrow - literal escapujemy sami
+    literal = "'" + password.replace("'", "''") + "'"
+    with engine.begin() as conn:
+        exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = 'grafana_ro'")).scalar()
+        if not exists:
+            conn.execute(text("CREATE ROLE grafana_ro LOGIN"))
+        conn.execute(text(f"ALTER ROLE grafana_ro PASSWORD {literal}"))
+        conn.execute(text("GRANT USAGE ON SCHEMA public TO grafana_ro"))
+        conn.execute(text("GRANT SELECT ON ALL TABLES IN SCHEMA public TO grafana_ro"))
 
 
 app = FastAPI(title="Arete API", version="0.1.0", lifespan=lifespan)
@@ -83,3 +108,8 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+
+# GET /metrics - ruch HTTP i stan synchronizacji dla Prometheusa
+from .observability import setup as setup_metrics  # noqa: E402
+
+setup_metrics(app)

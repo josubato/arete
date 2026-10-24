@@ -1,0 +1,56 @@
+groups:
+  - name: arete
+    rules:
+      - alert: ApiDown
+        expr: up{job="arete-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "API Arete nie odpowiada"
+          description: "Prometheus nie moze pobrac /metrics z API od 2 minut."
+
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Baza danych nie odpowiada"
+
+      # harmonogram to 7:30 i 21:30 - 13 h bez udanej synchronizacji to opuszczony przebieg
+      - alert: GarminSyncStale
+        expr: arete_sync_last_ok_age_seconds > 13 * 3600
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Brak udanej synchronizacji z Garminem od ponad 13 h"
+          description: "Sprawdz kontener worker: docker compose logs -f worker"
+
+      - alert: GarminSyncFailed
+        expr: arete_sync_last_status{status="failed"} == 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Ostatnia synchronizacja z Garminem nie powiodla sie"
+
+      # zgloszenie z przegladarki wisi - demon nie dziala
+      - alert: SyncRequestNotPickedUp
+        expr: arete_sync_request_pending == 1 and arete_sync_running == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Zgloszenie synchronizacji czeka ponad 5 min - worker nie dziala?"
+
+      - alert: MetricsGaps
+        expr: arete_metrics_days{state="none"} > 2
+        for: 1h
+        labels: {severity: info}
+        annotations:
+          summary: "W ostatnich 30 dniach sa {{ $value }} dni bez danych"
+          description: "Strona Dzis -> Uzupelnij luki."
+
+      - alert: ApiErrors
+        expr: sum(rate(http_requests_total{job="arete-api", status=~"5.."}[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "API zwraca bledy 5xx"
