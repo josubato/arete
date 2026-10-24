@@ -98,7 +98,7 @@ export default function ActivityPage() {
       )}
 
       {a.route.length > 1 && (
-        <div className="relative mt-8 border-2 border-ink shadow-[8px_8px_0_#15171C]">
+        <div className="relative mt-8 border-2 border-ink shadow-[8px_8px_0_rgb(var(--shadow))]">
           <RouteMap route={a.route} interactive className="h-[52vh] min-h-[320px]" />
           {!a.mine && (
             <p className="absolute left-3 bottom-3 label bg-card/90 px-2 py-1 pointer-events-none">

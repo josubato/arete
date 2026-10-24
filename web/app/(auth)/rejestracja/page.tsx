@@ -94,7 +94,7 @@ export default function RegisterPage() {
           {f.password2 && !same && <p className="text-halt text-sm mt-1.5">Hasła się różnią.</p>}
         </div>
         <label className="flex items-start gap-3 text-sm cursor-pointer">
-          <input type="checkbox" className="mt-0.5 w-5 h-5 accent-[#C2410C] shrink-0" checked={consent}
+          <input type="checkbox" className="mt-0.5 w-5 h-5 accent-[rgb(var(--accent))] shrink-0" checked={consent}
                  onChange={(e) => setConsent(e.target.checked)} />
           <span>
             Zgadzam się na przetwarzanie moich danych o zdrowiu i aktywności (sen, tętno, HRV, treningi)

@@ -44,9 +44,9 @@ export function Onboarding() {
   const chosen = WATCHES.find((w) => w.id === watch);
 
   return (
-    <div className="fixed inset-0 z-[60] bg-ink/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
          role="dialog" aria-modal="true" aria-labelledby="onb-title">
-      <div className="w-full max-w-2xl bg-paper border-2 border-ink shadow-[10px_10px_0_#15171C] pop-in my-auto">
+      <div className="w-full max-w-2xl bg-paper border-2 border-ink shadow-[10px_10px_0_rgb(var(--shadow))] pop-in my-auto">
         <div className="flex items-center justify-between px-5 sm:px-8 pt-5">
           <p className="label">Krok {step === "watch" ? 1 : 2} z 2</p>
           <button className="label hover:text-ink" onClick={finish}>Pomiń na razie</button>
@@ -59,7 +59,7 @@ export function Onboarding() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
               {WATCHES.map((w) => (
                 <button key={w.id} onClick={() => pick(w.id)}
-                        className="relative text-left p-4 min-h-[96px] border-2 border-ink bg-card hover:shadow-[4px_4px_0_#C2410C] hover:-translate-y-0.5 transition-all">
+                        className="relative text-left p-4 min-h-[96px] border-2 border-ink bg-card hover:shadow-[4px_4px_0_rgb(var(--accent))] hover:-translate-y-0.5 transition-all">
                   <b className="font-display text-xl leading-tight block">{w.name}</b>
                   <span className={`label mt-2 block ${w.ready ? "text-go" : ""}`}>{w.ready ? "działa" : "wkrótce"}</span>
                 </button>

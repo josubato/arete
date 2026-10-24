@@ -167,7 +167,7 @@ export function GarminConnect({ me, onLinked }: { me: Me; onLinked: () => void }
         ] as const).map(([id, title, desc, badge]) => (
           <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)}
                   className={`text-left p-4 border-2 transition-all ${mode === id
-                    ? "border-ink bg-card shadow-[4px_4px_0_#C2410C]" : "border-line hover:border-ink"}`}>
+                    ? "border-ink bg-card shadow-[4px_4px_0_rgb(var(--accent))]" : "border-line hover:border-ink"}`}>
             <span className="flex items-center justify-between gap-2">
               <b className="font-display text-2xl">{title}</b>
               {badge && <span className="label text-go">{badge}</span>}

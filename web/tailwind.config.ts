@@ -9,17 +9,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: "#F2EFE7",     // tlo
-        card: "#FBFAF6",      // wyroznione pola
-        track: "#E2DDD0",     // tor paskow, tlo pol formularza
-        line: "#CFC9BA",      // linie podzialu
-        ink: "#15171C",       // tekst, ramki
-        muted: "#55585F",     // tekst drugorzedny
-        accent: "#C2410C",    // jedyny akcent: CTA, aktywne, wazne
-        "accent-dark": "#9A3412",
-        sky: "#2457C5",       // regeneracja / HRV
-        go: "#1F6B3A",
-        halt: "#B3261E",
+        // wartosci w app/globals.css (:root i [data-theme="dark"])
+        paper: "rgb(var(--paper) / <alpha-value>)",
+        card: "rgb(var(--card) / <alpha-value>)",
+        track: "rgb(var(--track) / <alpha-value>)",
+        line: "rgb(var(--line) / <alpha-value>)",
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        muted: "rgb(var(--muted) / <alpha-value>)",
+        accent: "rgb(var(--accent) / <alpha-value>)",
+        "accent-dark": "rgb(var(--accent-dark) / <alpha-value>)",
+        sky: "rgb(var(--sky) / <alpha-value>)",
+        go: "rgb(var(--go) / <alpha-value>)",
+        halt: "rgb(var(--halt) / <alpha-value>)",
       },
       fontFamily: {
         display: ["var(--font-display)", "Arial Narrow", "sans-serif"],

@@ -299,7 +299,7 @@ export function SyncStatus() {
             </div>
             <label className="flex items-center gap-2 text-sm pb-1.5 cursor-pointer">
               <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)}
-                     className="accent-[#C2410C]" />
+                     className="accent-[rgb(var(--accent))]" />
               tylko brakujące i niepełne dni
             </label>
           </div>

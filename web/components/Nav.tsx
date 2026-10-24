@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { logout, useSession } from "./session";
 import { Avatar } from "./social";
+import { ThemeToggle } from "./ThemeToggle";
 
 const PRIMARY = [
   { href: "/dzis", label: "Dziś" },
@@ -83,7 +84,7 @@ function Bell() {
       </button>
       {open && (
         <div className="absolute right-0 top-12 w-[min(22rem,88vw)] z-50 pop-in bg-card border-2 border-ink
-                        shadow-[6px_6px_0_#15171C] max-h-[70vh] overflow-y-auto">
+                        shadow-[6px_6px_0_rgb(var(--shadow))] max-h-[70vh] overflow-y-auto">
           {n && n.requests > 0 && (
             <Link href="/znajomi" onClick={() => setOpen(false)}
                   className="block px-4 py-3 border-b border-line bg-accent/10 font-semibold">
@@ -127,7 +128,7 @@ function AccountMenu() {
         <Avatar user={user} size={40} />
       </button>
       {open && (
-        <div className="absolute right-0 top-12 w-56 z-50 pop-in bg-card border-2 border-ink shadow-[6px_6px_0_#15171C]">
+        <div className="absolute right-0 top-12 w-56 z-50 pop-in bg-card border-2 border-ink shadow-[6px_6px_0_rgb(var(--shadow))]">
           <p className="px-4 pt-3 pb-2 border-b border-line">
             <b className="block">{user.display_name}</b>
             <span className="label normal-case">@{me.username}</span>
@@ -140,6 +141,9 @@ function AccountMenu() {
             <Link key={l.href} href={l.href} onClick={() => setOpen(false)}
                   className="block px-4 py-2.5 hover:bg-track">{l.label}</Link>
           ))}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-line sm:hidden">
+            <span>Ciemny motyw</span><ThemeToggle />
+          </div>
           <button onClick={logout} className="w-full text-left px-4 py-2.5 border-t border-line hover:bg-track text-halt">
             Wyloguj
           </button>
@@ -172,7 +176,8 @@ export function Nav() {
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <ThemeToggle className="hidden sm:inline-flex" />
           <Bell />
           <AccountMenu />
         </div>

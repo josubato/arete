@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export const metadata = { title: "Prywatność — Arete" };
+export const metadata = { title: "Prywatność - Arete" };
 
 const POINTS: [string, string][] = [
   ["Co zbieramy", "Nazwę użytkownika, e-mail, hasło (tylko jako skrót), wybrany zegarek i dane z Twojego Garmina: sen, HRV, tętno, Body Battery, kroki, wagę i aktywności z trasą GPS. Nic więcej."],

@@ -153,7 +153,7 @@ export default function SettingsPage() {
       <Section id="widocznosc" title="Kto mnie widzi"
                lead="Publiczny profil: inni użytkownicy Arete widzą Twoją nazwę, aktywności w skrócie (sport, czas, dystans, kalorie) i miejsce w rankingu. Mapy, tętno i metryki - tylko obserwujący.">
         <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" className="mt-1 w-5 h-5 accent-[#C2410C]" checked={publicProfile}
+          <input type="checkbox" className="mt-1 w-5 h-5 accent-[rgb(var(--accent))]" checked={publicProfile}
                  onChange={() => { setPublicProfile(!publicProfile); save({ public_profile: !publicProfile }, "public"); }} />
           <span>
             <b>Publiczny profil i ranking</b>
@@ -171,7 +171,7 @@ export default function SettingsPage() {
             return (
               <li key={s.key}>
                 <label className={`flex items-start gap-3 p-3 border-2 cursor-pointer transition-colors ${on ? "border-ink bg-card" : "border-line"}`}>
-                  <input type="checkbox" className="mt-1 w-5 h-5 accent-[#C2410C]" checked={on}
+                  <input type="checkbox" className="mt-1 w-5 h-5 accent-[rgb(var(--accent))]" checked={on}
                          onChange={() => {
                            const next = on ? share.filter((k) => k !== s.key) : [...share, s.key];
                            setShare(next);
@@ -184,7 +184,7 @@ export default function SettingsPage() {
           })}
         </ul>
         <label className="flex items-start gap-3 mt-6 cursor-pointer">
-          <input type="checkbox" className="mt-1 w-5 h-5 accent-[#C2410C]" checked={hideEnds}
+          <input type="checkbox" className="mt-1 w-5 h-5 accent-[rgb(var(--accent))]" checked={hideEnds}
                  onChange={() => { setHideEnds(!hideEnds); save({ hide_route_ends: !hideEnds }, "share"); }} />
           <span>
             <b>Ukrywaj początek i koniec trasy</b>

@@ -2,10 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  Kolory jako zmienne (trojki RGB, zeby Tailwind mogl dokladac przezroczystosc).
+  Motyw ciemny: <html data-theme="dark">, ustawiany przed pierwszym
+  malowaniem (app/layout.tsx) i przelacznikiem (components/ThemeToggle.tsx).
+*/
+:root {
+  --paper: 242 239 231;
+  --card: 251 250 246;
+  --track: 226 221 208;
+  --line: 207 201 186;
+  --ink: 21 23 28;
+  --muted: 85 88 95;
+  --accent: 194 65 12;
+  --accent-dark: 154 52 18;
+  --sky: 36 87 197;
+  --go: 31 107 58;
+  --halt: 179 38 30;
+  --neutral: 154 149 138;
+  --shadow: 21 23 28;
+  --range: 185 203 238;
+  --range-warn: 240 199 182;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: 17 19 23;
+  --card: 26 29 35;
+  --track: 42 46 54;
+  --line: 58 63 72;
+  --ink: 236 232 222;
+  --muted: 160 163 170;
+  --accent: 240 106 52;
+  --accent-dark: 255 138 92;
+  --sky: 120 160 255;
+  --go: 88 196 128;
+  --halt: 255 110 96;
+  --neutral: 120 116 108;
+  --shadow: 0 0 0;
+  --range: 60 84 140;
+  --range-warn: 120 60 40;
+  color-scheme: dark;
+}
+
+
 /* ---------- baza: papier i druk ---------- */
 
-html { background: #F2EFE7; color-scheme: light; }
-body { font-feature-settings: "tnum" 1; }
+html { background: rgb(var(--paper)); }
+body { font-feature-settings: "tnum" 1; transition: background-color 200ms ease, color 200ms ease; }
 
 @layer components {
 /* naglowki: waski, ciezki krój jak numer startowy */
@@ -23,26 +66,26 @@ body { font-feature-settings: "tnum" 1; }
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #55585F;
+  color: rgb(var(--muted));
 }
 
-::selection { background: #C2410C; color: #FBFAF6; }
-* { scrollbar-width: thin; scrollbar-color: #CFC9BA transparent; }
-:focus-visible { outline: 2px solid #C2410C; outline-offset: 2px; }
+::selection { background: rgb(var(--accent)); color: #FFFFFF; }
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
 
 /* pola formularzy w jednym stylu */
 .field {
   width: 100%;
   min-height: 48px;
   padding: 10px 14px;
-  background: #FBFAF6;
-  border: 2px solid #15171C;
+  background: rgb(var(--card));
+  border: 2px solid rgb(var(--ink));
   border-radius: 2px;
   font: inherit;
-  color: #15171C;
+  color: rgb(var(--ink));
 }
-.field::placeholder { color: #8A8C92; }
-.field:focus { outline: none; box-shadow: 4px 4px 0 #C2410C; }
+.field::placeholder { color: rgb(var(--muted) / 0.75); }
+.field:focus { outline: none; box-shadow: 4px 4px 0 rgb(var(--accent)); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 48px; padding: 0 22px;
@@ -50,11 +93,11 @@ body { font-feature-settings: "tnum" 1; }
   transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
 .btn:active { transform: translate(2px, 2px); }
-.btn-primary { background: #C2410C; color: #FFFFFF; box-shadow: 4px 4px 0 #15171C; }
-.btn-primary:hover { background: #9A3412; }
-.btn-primary:disabled { background: #9A958A; box-shadow: none; cursor: not-allowed; }
-.btn-ghost { border: 2px solid #15171C; color: #15171C; background: transparent; }
-.btn-ghost:hover { background: #15171C; color: #F2EFE7; }
+.btn-primary { background: rgb(var(--accent)); color: #FFFFFF; box-shadow: 4px 4px 0 rgb(var(--shadow)); }
+.btn-primary:hover { background: rgb(var(--accent-dark)); }
+.btn-primary:disabled { background: rgb(var(--neutral)); box-shadow: none; cursor: not-allowed; }
+.btn-ghost { border: 2px solid rgb(var(--ink)); color: rgb(var(--ink)); background: transparent; }
+.btn-ghost:hover { background: rgb(var(--ink)); color: rgb(var(--paper)); }
 
 }
 
@@ -63,8 +106,8 @@ body { font-feature-settings: "tnum" 1; }
   height: 10px;
   background-image: repeating-linear-gradient(
     90deg,
-    #15171C 0 2px, transparent 2px 8px,
-    #15171C 8px 10px, transparent 10px 16px
+    rgb(var(--ink)) 0 2px, transparent 2px 8px,
+    rgb(var(--ink)) 8px 10px, transparent 10px 16px
   );
   background-size: 16px 100%;
   opacity: 0.8;
@@ -164,8 +207,8 @@ body { font-feature-settings: "tnum" 1; }
 }
 
 /* mapa: atrybucja w stylu strony */
-.maplibregl-ctrl-attrib { font-family: var(--font-mono), monospace; font-size: 10px; background: rgba(251, 250, 246, 0.8) !important; }
-.maplibregl-ctrl-attrib a { color: #15171C; }
+.maplibregl-ctrl-attrib { font-family: var(--font-mono), monospace; font-size: 10px; background: rgb(var(--card) / 0.8) !important; color: rgb(var(--ink)); }
+.maplibregl-ctrl-attrib a { color: rgb(var(--ink)); }
 
 @media (prefers-reduced-motion: reduce) {
   .meander, .marquee { animation: none; }

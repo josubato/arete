@@ -25,13 +25,13 @@ function strength(p: string): number {
 export function PasswordRules({ password }: { password: string }) {
   const s = strength(password);
   const labels = ["", "bardzo słabe", "słabe", "takie sobie", "dobre", "mocne", "bardzo mocne"];
-  const color = s <= 2 ? "#B3261E" : s <= 4 ? "#C2410C" : "#1F6B3A";
+  const color = s <= 2 ? "rgb(var(--halt))" : s <= 4 ? "rgb(var(--accent))" : "rgb(var(--go))";
   return (
     <div className="mt-2">
       <div className="flex gap-1 h-1.5" aria-hidden="true">
         {Array.from({ length: 6 }).map((_, i) => (
           <span key={i} className="flex-1 transition-colors duration-300"
-                style={{ background: i < s ? color : "#E2DDD0" }} />
+                style={{ background: i < s ? color : "rgb(var(--track))" }} />
         ))}
       </div>
       <p className="label mt-1.5 normal-case" aria-live="polite">{password ? labels[s] : " "}</p>

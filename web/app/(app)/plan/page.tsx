@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { C, chartTooltip, Footer, HelpTip, Panel, Tile } from "@/components/ui";
+import { C, chartTooltip, Footer, HelpTip, Panel, Tile, alpha } from "@/components/ui";
 import { WatchPush } from "@/components/WatchPush";
 import { apiUrl } from "@/lib/api";
 
@@ -201,13 +201,13 @@ export default function PlanPage() {
                       <span className="text-sm">{s.title}</span>
                       {s.completed && (
                         <span className="text-xs px-1.5 py-0.5 rounded"
-                              style={{ color: C.go, border: `1px solid ${C.go}40` }}>
+                              style={{ color: C.go, border: `1px solid ${alpha(C.go, 0.25)}` }}>
                           wykonane
                         </span>
                       )}
                       {s.swapped && (
                         <span className="text-xs px-1.5 py-0.5 rounded"
-                              style={{ color: C.accent, border: `1px solid ${C.accent}40` }}>
+                              style={{ color: C.accent, border: `1px solid ${alpha(C.accent, 0.25)}` }}>
                           zrobiono {KIND_LABEL[s.done_kind!] ?? s.done_kind}
                         </span>
                       )}

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { confetti } from "@/components/Kudos";
 import { CountUp, Reveal, useInView } from "@/components/motion";
 import { Avatar } from "@/components/social";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { C } from "@/components/ui";
 
 /* ================= dane pokazowe ================= */
@@ -45,7 +46,7 @@ function useCycle(n: number, ms: number) {
   return i;
 }
 
-function RangeBar({ label, value, unit, pos, lo, w, avg, note, tone = "#B9CBEE" }: {
+function RangeBar({ label, value, unit, pos, lo, w, avg, note, tone = "rgb(var(--range))" }: {
   label: string; value: string; unit: string; pos: number; lo: number; w: number; avg: number; note: string; tone?: string;
 }) {
   return (
@@ -86,7 +87,8 @@ function Header() {
           <a href="#znajomi" className="hover:underline">Znajomi</a>
           <a href="#prywatnosc" className="hover:underline">Prywatność</a>
         </nav>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle />
           <Link href="/logowanie" className="btn btn-ghost !min-h-[40px] !px-4">Zaloguj</Link>
           <Link href="/rejestracja" className="btn btn-primary !min-h-[40px] !px-4 hidden sm:inline-flex">Załóż konto</Link>
         </div>
@@ -121,7 +123,7 @@ function Hero() {
         </div>
       </div>
 
-      <div ref={ref} className={`border-2 border-ink bg-card p-6 shadow-[10px_10px_0_#15171C] ${inView ? "in" : ""}`}>
+      <div ref={ref} className={`border-2 border-ink bg-card p-6 shadow-[10px_10px_0_rgb(var(--shadow))] ${inView ? "in" : ""}`}>
         <div className="flex justify-between">
           <p className="label">Dlaczego</p>
           <p className="label flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-go animate-pulse" />na żywo</p>
@@ -130,9 +132,9 @@ function Hero() {
           <RangeBar label="HRV nocne" value={String(hrv)} unit="ms" pos={((hrv - 50) / 60) * 100} lo={22} w={62} avg={55}
                     note="Norma 63–100 · średnia 7 dni 83" />
           <RangeBar label="Tętno spoczynkowe" value={String(rhr)} unit="bpm" pos={((rhr - 40) / 20) * 100} lo={75} w={25} avg={38}
-                    note="Flaga od +7 względem średniej" tone="#F0C7B6" />
+                    note="Flaga od +7 względem średniej" tone="rgb(var(--range-warn))" />
           <RangeBar label="Sen" value="7:24" unit="h · 86 pkt" pos={82} lo={0} w={55} avg={78}
-                    note="Cel 7 h · Body Battery rano 86" tone="#F0C7B6" />
+                    note="Cel 7 h · Body Battery rano 86" tone="rgb(var(--range-warn))" />
         </div>
       </div>
     </section>
@@ -185,7 +187,7 @@ function HrvChart() {
   const dip = HRV.indexOf(58);
   return (
     <svg viewBox={`0 0 ${w} ${h + 24}`} className="w-full h-auto" role="img" aria-label="HRV z 28 nocy na tle osobistej normy">
-      <rect x="0" y={y(100)} width={w} height={y(63) - y(100)} fill="#B9CBEE" opacity="0.45" className="fill-x" />
+      <rect x="0" y={y(100)} width={w} height={y(63) - y(100)} fill="rgb(var(--range))" opacity="0.45" className="fill-x" />
       <text x="6" y={y(100) + 14} className="font-mono" fontSize="11" fill={C.muted}>NORMA 63–100</text>
       <path d={linePath(HRV, w, h, min, max)} pathLength={1} className="draw" fill="none" stroke={C.sky} strokeWidth="3" strokeLinejoin="round" />
       <circle cx={(dip / (HRV.length - 1)) * w} cy={y(58)} r="7" fill={C.accent} stroke={C.paper} strokeWidth="3" />
@@ -303,7 +305,7 @@ function DemoRoute() {
         </pattern>
       </defs>
       <rect width={w} height={h} fill="url(#grid)" />
-      <path d="M0 170 C 90 150, 140 200, 230 180 S 360 120, 400 140" fill="none" stroke="#B9CBEE" strokeWidth="14" />
+      <path d="M0 170 C 90 150, 140 200, 230 180 S 360 120, 400 140" fill="none" stroke="rgb(var(--range))" strokeWidth="14" />
       <path d={d} fill="none" stroke={C.ink} strokeOpacity="0.15" strokeWidth="10" strokeLinejoin="round" />
       <path d={d} pathLength={1} className="draw" fill="none" stroke={C.accent} strokeWidth="4" strokeLinejoin="round" />
     </svg>
@@ -360,7 +362,7 @@ function Friends() {
         </Reveal>
       </div>
 
-      <div ref={ref} className={`border-2 border-ink bg-card shadow-[10px_10px_0_#15171C] ${inView ? "in" : ""}`}>
+      <div ref={ref} className={`border-2 border-ink bg-card shadow-[10px_10px_0_rgb(var(--shadow))] ${inView ? "in" : ""}`}>
         <div className="flex items-center gap-3 px-5 pt-4">
           <Avatar user={{ username: "ola.biega", display_name: "Ola Nowak" }} size={42} />
           <div>
@@ -448,7 +450,7 @@ export function Landing() {
       </main>
       <footer className="border-t-2 border-ink">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-wrap gap-4 justify-between label normal-case">
-          <span>Arete<span className="text-accent">.</span> · ἀρετή - doskonałość</span>
+          <span>Arete<span className="text-accent">.</span> v2.10 · ἀρετή - doskonałość</span>
           <span className="flex gap-4"><Link href="/prywatnosc" className="underline">Prywatność</Link><Link href="/logowanie" className="underline">Logowanie</Link></span>
         </div>
       </footer>

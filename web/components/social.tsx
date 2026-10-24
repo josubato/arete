@@ -152,6 +152,13 @@ export function RouteSketch({ route, className = "", animate = true }: {
 /* ---------- mapa (MapLibre + OpenFreeMap, ladowana dopiero na ekranie) ---------- */
 
 const STYLE = "https://tiles.openfreemap.org/styles/positron";
+const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark";
+
+/** Wartosc zmiennej koloru (np. --accent) jako rgb() - dla MapLibre, ktore nie zna var(). */
+function cssColor(name: string): string {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+  return v ? `rgb(${v.split(/\s+/).join(", ")})` : "#C2410C";
+}
 // kopiowany przy budowaniu (scripts/copy-maplibre-worker.mjs)
 const WORKER = "/maplibre/maplibre-gl-worker.mjs";
 
@@ -181,9 +188,11 @@ export function RouteMap({ route, interactive = false, className = "", onDoubleC
       if (cancelled || !box.current) return;
       const lngLat = route.map((p) => [p[1], p[0]] as [number, number]);
       const bounds = lngLat.reduce((b, p) => b.extend(p), new maplibre.LngLatBounds(lngLat[0], lngLat[0]));
+      const dark = document.documentElement.dataset.theme === "dark";
+      const accent = cssColor("accent"), ink = cssColor("ink"), casing = cssColor("card");
       const m = new maplibre.Map({
         container: box.current,
-        style: STYLE,
+        style: dark ? STYLE_DARK : STYLE,
         bounds,
         fitBoundsOptions: { padding: 36 },
         interactive,
@@ -197,17 +206,17 @@ export function RouteMap({ route, interactive = false, className = "", onDoubleC
           type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: lngLat } } });
         m.addLayer({ id: "route-casing", type: "line", source: "route",
           layout: { "line-join": "round", "line-cap": "round" },
-          paint: { "line-color": "#FFFFFF", "line-width": 8 } });
+          paint: { "line-color": casing, "line-width": 8 } });
         m.addLayer({ id: "route", type: "line", source: "route",
           layout: { "line-join": "round", "line-cap": "round" },
-          paint: { "line-color": C.accent, "line-width": 4 } });
+          paint: { "line-color": accent, "line-width": 4 } });
         m.addSource("ends", { type: "geojson", data: { type: "FeatureCollection", features: [
           { type: "Feature", properties: { k: "start" }, geometry: { type: "Point", coordinates: lngLat[0] } },
           { type: "Feature", properties: { k: "end" }, geometry: { type: "Point", coordinates: lngLat[lngLat.length - 1] } },
         ] } });
         m.addLayer({ id: "ends", type: "circle", source: "ends", paint: {
-          "circle-radius": 6, "circle-stroke-width": 3, "circle-stroke-color": C.ink,
-          "circle-color": ["match", ["get", "k"], "start", "#FFFFFF", C.ink] } });
+          "circle-radius": 6, "circle-stroke-width": 3, "circle-stroke-color": ink,
+          "circle-color": ["match", ["get", "k"], "start", casing, ink] } });
         setLoaded(true);
       });
     })().catch(() => setFailed(true));

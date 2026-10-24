@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CountUp, useInView } from "@/components/motion";
 import { useSession } from "@/components/session";
 import { Avatar, type PublicUser } from "@/components/social";
+import { C } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Row = { rank: number; user: PublicUser; value: number; me: boolean };
@@ -35,7 +36,7 @@ function Bars({ rows, digits, unit }: { rows: Row[]; digits: number; unit: strin
           </Link>
           <div className="hidden sm:block h-3 bg-track">
             <div className="h-full fill-x" style={{ width: `${(r.value / max) * 100}%`, animationDelay: `${i * 40}ms`,
-                                                    background: r.me ? "#C2410C" : "#15171C" }} />
+                                                    background: r.me ? C.accent : C.ink }} />
           </div>
           <span className="font-mono text-right whitespace-nowrap">{fmt(r.value, digits)}{unit && <span className="text-muted"> {unit}</span>}</span>
         </li>

@@ -23,11 +23,11 @@ export type MuscleLoad = Record<string, number>;
 
 // -- kolory ---------------------------------------------------------------
 
-const IDLE = "#D9D3C4";    // partia niezaangażowana (ciemniejsza od wypełnienia,
+const IDLE = "rgb(var(--line))";    // partia niezaangażowana (ciemniejsza od wypełnienia,
                            // żeby odcinała się od sylwetki)
-const BODY = "#ECE8DE";    // wypełnienie sylwetki
-const OUTLINE = "#9A958A"; // kontur ciała
-const SEP = "#FBFAF6";     // linie separujące mięśnie = kolor tła panelu
+const BODY = "rgb(var(--track))";    // wypełnienie sylwetki
+const OUTLINE = "rgb(var(--neutral))"; // kontur ciała
+const SEP = "rgb(var(--card))";     // linie separujące mięśnie = kolor tła panelu
 
 function tone(v: number | undefined): string {
   if (!v || v < 0.15) return IDLE;

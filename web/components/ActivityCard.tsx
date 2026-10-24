@@ -28,7 +28,7 @@ export function ActivityCard({ a }: { a: Activity }) {
   };
 
   return (
-    <article className="border-2 border-ink bg-card shadow-[6px_6px_0_#15171C]">
+    <article className="border-2 border-ink bg-card shadow-[6px_6px_0_rgb(var(--shadow))]">
       <header className="flex items-center gap-3 px-4 sm:px-5 pt-4">
         <Link href={`/u/${a.user.username}`} className="shrink-0"><Avatar user={a.user} size={42} /></Link>
         <div className="min-w-0 flex-1">
@@ -65,7 +65,7 @@ export function ActivityCard({ a }: { a: Activity }) {
           {burst > 0 && (
             <span key={burst} aria-hidden="true"
                   className="big-burst absolute left-1/2 top-1/2 w-36 h-36 rounded-full bg-accent text-white
-                             flex items-center justify-center pointer-events-none shadow-[6px_6px_0_#15171C]">
+                             flex items-center justify-center pointer-events-none shadow-[6px_6px_0_rgb(var(--shadow))]">
               <span className="display-xl text-5xl" style={{ fontStretch: "62%" }}>BRAWO</span>
             </span>
           )}

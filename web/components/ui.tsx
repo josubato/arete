@@ -2,19 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 
+// kolory jako zmienne CSS - wykresy (SVG) zmieniaja sie razem z motywem
 export const C = {
-  accent: "#C2410C",
-  go: "#1F6B3A",
-  halt: "#B3261E",
-  sky: "#2457C5",
-  line: "#CFC9BA",
-  track: "#E2DDD0",
-  muted: "#55585F",
-  ink: "#15171C",
-  card: "#FBFAF6",
-  paper: "#F2EFE7",
-  neutral: "#9A958A",
+  accent: "rgb(var(--accent))",
+  go: "rgb(var(--go))",
+  halt: "rgb(var(--halt))",
+  sky: "rgb(var(--sky))",
+  line: "rgb(var(--line))",
+  track: "rgb(var(--track))",
+  muted: "rgb(var(--muted))",
+  ink: "rgb(var(--ink))",
+  card: "rgb(var(--card))",
+  paper: "rgb(var(--paper))",
+  neutral: "rgb(var(--neutral))",
 };
+
+/** Kolor z przezroczystoscia, np. alpha(C.go, 0.25) */
+export const alpha = (color: string, a: number) => `color-mix(in srgb, ${color} ${Math.round(a * 100)}%, transparent)`;
 
 /* ---------- okienko wykresu (Recharts Tooltip) ----------
    Wspolny styl dla wszystkich wykresow. Tekst wpisow w kolorze naglowkow:
@@ -27,7 +31,7 @@ export const chartTooltip = {
                   fontSize: 12, color: C.ink, fontFamily: "var(--font-mono)" },
   labelStyle: { color: C.ink, fontWeight: 600, marginBottom: 2 },
   itemStyle: { color: C.ink },
-  cursor: { fill: "rgba(21, 23, 28, 0.05)", stroke: C.muted, strokeOpacity: 0.4 },
+  cursor: { fill: "rgb(var(--ink) / 0.05)", stroke: C.muted, strokeOpacity: 0.4 },
 };
 
 /* ---------- nawigacja: components/Nav.tsx ---------- */
@@ -57,7 +61,7 @@ export function HelpTip({ title, children }: { title: string; children: React.Re
       {open && (
         <div role="tooltip"
              className="absolute right-0 top-8 w-[min(22rem,80vw)] z-50 pop-in
-                        bg-card border-2 border-ink p-4 shadow-[6px_6px_0_#15171C]">
+                        bg-card border-2 border-ink p-4 shadow-[6px_6px_0_rgb(var(--shadow))]">
           <p className="font-display text-xl mb-2">{title}</p>
           <div className="text-sm text-muted leading-relaxed space-y-2">{children}</div>
         </div>
@@ -113,7 +117,7 @@ export function Tile({
 
 /* ---------- stopka ---------- */
 
-export function Footer({ version = "0.3" }: { version?: string }) {
+export function Footer({ version = "2.10" }: { version?: string }) {
   return (
     <footer className="mt-14 mb-6 text-center">
       <span className="label">
