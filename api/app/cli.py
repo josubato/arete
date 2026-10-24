@@ -1,28 +1,25 @@
 """
 Polecenia administracyjne (jako wlasciciel schematu, z pominieciem RLS).
 
-    python -m app.cli invite [--label TEKST] [--uses N] [--days N]
-        kod zaproszenia - pierwszy, zanim w aplikacji jest wlasciciel
     python -m app.cli adopt-legacy <username>
         dane sprzed kont (konto _legacy) przechodza na <username>, ktory
-        zostaje wlascicielem (plan, zaproszenia, Grafana)
+        zostaje wlascicielem (plan, Grafana)
     python -m app.cli create-owner <username> <email>
         konto wlasciciela od razu potwierdzone (bez maila - zanim dziala poczta)
         i przepiecie na nie danych sprzed kont; haslo wpisuje sie ukryte
 
-Lokalnie:  docker compose exec api python -m app.cli invite
-W chmurze: na maszynie API -> sudo docker exec -it $(sudo docker ps -q) python -m app.cli invite
+Lokalnie:  docker compose exec api python -m app.cli create-owner <nazwa> <mail>
+W chmurze: na maszynie API ->
+    sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli create-owner <nazwa> <mail>
 """
 import argparse
 import getpass
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
-from .config import settings
-from .crypto import email_index, encrypt, new_token, normalize_email, token_hash
+from .crypto import email_index, encrypt, normalize_email
 from .db import admin_engine
 from .security import RESERVED, USERNAME_RE, hash_password, password_problems, pwned_count
 
@@ -31,20 +28,6 @@ OWNED = ["user_profile", "daily_metrics", "workouts", "training_plans",
          "daily_recommendations", "nutrition_log", "shift_schedule",
          "body_measurements", "custom_workouts", "sync_state", "activity_routes",
          "garmin_accounts", "garmin_link_requests"]
-
-
-def invite(label: str | None, uses: int, days: int) -> None:
-    code = new_token(9)
-    with admin_engine.begin() as conn:
-        owner = conn.execute(text("SELECT arete_owner_id()")).scalar()
-        conn.execute(text("""
-            INSERT INTO invites (id, code_hash, label, created_by, expires_at, max_uses, uses)
-            VALUES (gen_random_uuid(), :h, :l, :o, :e, :m, 0)
-        """), {"h": token_hash(code), "l": label, "o": owner,
-               "e": datetime.now(timezone.utc) + timedelta(days=days), "m": uses})
-    print(f"Kod: {code}")
-    print(f"Link: {settings.public_url.rstrip('/')}/rejestracja#kod={code}")
-    print(f"Wazny {days} dni, {uses} uzyc. Kod widac tylko teraz - w bazie zostaje skrot.")
 
 
 def adopt_legacy(username: str) -> None:
@@ -64,8 +47,7 @@ def adopt_legacy(username: str) -> None:
             n = conn.execute(text(f"UPDATE {t} SET user_id = :u WHERE user_id = :l"),
                              {"u": uid, "l": LEGACY_ID}).rowcount
             print(f"  {t}: {n}")
-        conn.execute(text("UPDATE invites SET created_by = :u WHERE created_by = :l"),
-                     {"u": uid, "l": LEGACY_ID})
+        conn.execute(text("DELETE FROM invites WHERE created_by = :l"), {"l": LEGACY_ID})
         conn.execute(text("UPDATE users SET role = 'user' WHERE role = 'owner' AND id <> :u"), {"u": uid})
         conn.execute(text("UPDATE users SET role = 'owner' WHERE id = :u"), {"u": uid})
         conn.execute(text("DELETE FROM users WHERE id = :l"), {"l": LEGACY_ID})
@@ -91,8 +73,9 @@ def create_owner(username: str, email: str) -> None:
         if taken:
             sys.exit("Taka nazwa albo mail juz jest")
         conn.execute(text("""
-            INSERT INTO users (id, username, email_enc, email_hash, password_hash, role, email_verified_at)
-            VALUES (:id, :u, :e, :h, :p, 'user', now())
+            INSERT INTO users (id, username, email_enc, email_hash, password_hash, role, email_verified_at,
+                               onboarded_at, watch)
+            VALUES (:id, :u, :e, :h, :p, 'user', now(), now(), 'garmin')
         """), {"id": uid, "u": username, "e": encrypt(email, aad=f"email:{uid}"),
                "h": email_index(email), "p": hash_password(password)})
     print(f"Konto {username} gotowe.")
@@ -102,19 +85,13 @@ def create_owner(username: str, email: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    i = sub.add_parser("invite")
-    i.add_argument("--label")
-    i.add_argument("--uses", type=int, default=1)
-    i.add_argument("--days", type=int, default=7)
     a = sub.add_parser("adopt-legacy")
     a.add_argument("username")
     o = sub.add_parser("create-owner")
     o.add_argument("username")
     o.add_argument("email")
     args = ap.parse_args()
-    if args.cmd == "invite":
-        invite(args.label, args.uses, args.days)
-    elif args.cmd == "create-owner":
+    if args.cmd == "create-owner":
         create_owner(args.username, args.email)
     else:
         adopt_legacy(args.username)

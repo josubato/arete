@@ -16,11 +16,12 @@ export default function FeedPage() {
   const [page, setPage] = useState(0);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [scope, setScope] = useState<"following" | "all">("following");
 
-  const load = async (p: number) => {
+  const load = async (p: number, sc = scope) => {
     setLoading(true);
     try {
-      const r = await api<Feed>(`/api/feed?page=${p}`);
+      const r = await api<Feed>(`/api/feed?page=${p}&scope=${sc}`);
       setItems((prev) => (p === 0 ? r.items : [...(prev ?? []), ...r.items]));
       setMore(r.more);
       setPage(p);
@@ -28,12 +29,18 @@ export default function FeedPage() {
       setLoading(false);
     }
   };
-  useEffect(() => { load(0); }, []);
+  useEffect(() => { load(0, scope); }, [scope]);
 
   return (
     <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-      <p className="label">Ty i ludzie, których obserwujesz</p>
-      <h1 className="display-xl text-[72px] sm:text-[104px] mt-2 mb-8">Feed</h1>
+      <p className="label">{scope === "all" ? "Wszyscy w Arete - szczegóły widzą obserwujący" : "Ty i ludzie, których obserwujesz"}</p>
+      <h1 className="display-xl text-[72px] sm:text-[104px] mt-2 mb-6">Feed</h1>
+      <div role="tablist" aria-label="Czyje aktywności" className="flex gap-2 mb-8">
+        {([["following", "Obserwowani"], ["all", "Wszyscy"]] as const).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={scope === id} onClick={() => { setItems(null); setScope(id); }}
+                  className={`btn !min-h-[40px] ${scope === id ? "bg-ink text-paper" : "btn-ghost"}`}>{label}</button>
+        ))}
+      </div>
 
       {items === null && <p className="text-muted">Wczytuję…</p>}
 

@@ -10,6 +10,7 @@ import { Avatar } from "./social";
 const PRIMARY = [
   { href: "/dzis", label: "Dziś" },
   { href: "/feed", label: "Feed" },
+  { href: "/ranking", label: "Ranking" },
   { href: "/plan", label: "Plan" },
   { href: "/metryki", label: "Metryki" },
   { href: "/sen", label: "Sen" },

@@ -1,5 +1,7 @@
 """
-Podpinanie Garmina do konta Arete (watek demona).
+Podpinanie Garmina do konta Arete (watek demona). Dwa tryby: login do
+Garmin Connect (tokeny sesji, ewentualnie kod MFA) albo klucz oficjalnego
+Personal API (sprawdzamy, czy Garmin go przyjmuje).
 
 Przegladarka wysyla login i haslo Garmina do API, API trzyma je
 zaszyfrowane do chwili odbioru. Tutaj:
@@ -12,9 +14,11 @@ zaszyfrowane do chwili odbioru. Tutaj:
      zapisywane ani logowane.
 """
 import os
+import tempfile
 import time
 
 from api_client import for_user
+from garmin_personal_api import PersonalApiAuthenticator
 from garminconnect import Garmin, GarminConnectAuthenticationError
 
 LEGACY_TOKEN_DIR = os.path.expanduser("~/.garth")
@@ -54,8 +58,28 @@ def _mfa(g: Garmin, code: str) -> tuple[str, str | None]:
     return "linked", None
 
 
+def _personal(key: str) -> tuple[str, str | None]:
+    """Sprawdza klucz Personal API - wymiana na token musi sie udac."""
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            with PersonalApiAuthenticator(bearer_token_cache_file=os.path.join(d, "t.json")) as auth:
+                auth.obtain_token(key)
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "status_code", None)
+            if code in (400, 401, 403):
+                return "failed", "Garmin nie przyjął tego klucza. Skopiuj go jeszcze raz w całości."
+            return "failed", f"Garmin nie odpowiada ({e.__class__.__name__}). Spróbuj za kilka minut."
+    return "linked", None
+
+
 def handle(api, url: str, req: dict, log) -> None:
     rid = req["id"]
+    if req["kind"] == "personal":
+        state, message = _personal(req["api_key"])
+        _report(api, url, rid, state, message, req["api_key"] if state == "linked" else None)
+        req["api_key"] = None
+        log(f"podpinanie Garmina (Personal API, {req['user_id'][:8]}): {state}")
+        return
     if req["kind"] == "login":
         state, message, g = _login(req)
         req["password"] = None

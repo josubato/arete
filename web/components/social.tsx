@@ -10,6 +10,8 @@ export type Activity = {
   id: string;
   user: PublicUser;
   mine: boolean;
+  // skrot (nie obserwujesz): tylko sport, czas, dystans, kalorie
+  limited: boolean;
   title: string | null;
   type: string;
   activity_type: string | null;
@@ -58,6 +60,8 @@ const SPORT: Record<string, string> = {
   walking: "Marsz", hiking: "Wędrówka", strength_training: "Siłownia",
   swimming: "Pływanie", lap_swimming: "Basen", open_water_swimming: "Wody otwarte",
   yoga: "Joga", indoor_cardio: "Cardio", elliptical: "Orbitrek", rowing: "Wioślarstwo",
+  meditation: "Medytacja", breathwork: "Oddech", pilates: "Pilates", stair_climbing: "Schody",
+  inline_skating: "Rolki", bouldering: "Bouldering", tennis: "Tenis", soccer: "Piłka nożna",
 };
 
 export function sportLabel(a: Pick<Activity, "activity_type" | "type">): string {
@@ -93,6 +97,12 @@ export function whenLabel(a: Pick<Activity, "start_time" | "date">): string {
 /** Trzy najwazniejsze liczby zaleznie od sportu */
 export function keyStats(a: Activity): { label: string; value: string; unit?: string }[] {
   const out: { label: string; value: string; unit?: string }[] = [];
+  if (a.limited) {
+    if (a.distance_km) out.push({ label: "Dystans", value: a.distance_km.toFixed(2).replace(".", ","), unit: "km" });
+    out.push({ label: "Czas", value: fmtDuration(a.duration_min) });
+    if (a.calories) out.push({ label: "Kalorie", value: String(a.calories), unit: "kcal" });
+    return out;
+  }
   const cycling = (a.activity_type ?? "").includes("cycl") || (a.activity_type ?? "").includes("bik") || a.activity_type === "virtual_ride";
   if (a.distance_km) out.push({ label: "Dystans", value: a.distance_km.toFixed(2).replace(".", ","), unit: "km" });
   if (a.distance_km && a.duration_min && cycling) {

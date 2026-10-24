@@ -11,8 +11,11 @@ export type Me = {
   role: "owner" | "user";
   share_metrics: string[];
   hide_route_ends: boolean;
+  public_profile: boolean;
+  watch: string | null;
+  onboarded: boolean;
   created_at: string;
-  garmin: { status: "linked" | "error"; linked_at: string; error: string | null } | null;
+  garmin: { status: "linked" | "error"; linked_at: string; error: string | null; mode: "full" | "personal" } | null;
 };
 
 type Session = { me: Me | null; reload: () => void; setMe: (m: Me) => void };

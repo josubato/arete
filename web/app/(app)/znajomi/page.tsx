@@ -23,13 +23,22 @@ function Row({ u, children }: { u: PublicUser; children?: React.ReactNode }) {
 }
 
 export default function FriendsPage() {
+  const [people, setPeople] = useState<Found[]>([]);
+  const [peopleMore, setPeopleMore] = useState(false);
+  const [peoplePage, setPeoplePage] = useState(0);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Found[]>([]);
   const [lists, setLists] = useState<Lists | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const load = () => api<Lists>("/api/follows").then(setLists).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const loadPeople = async (page: number) => {
+    const r = await api<{ items: Found[]; more: boolean }>(`/api/users?page=${page}`);
+    setPeople((prev) => (page === 0 ? r.items : [...prev, ...r.items]));
+    setPeopleMore(r.more);
+    setPeoplePage(page);
+  };
+  useEffect(() => { load(); loadPeople(0).catch(() => {}); }, []);
 
   useEffect(() => {
     const term = q.trim();
@@ -46,6 +55,7 @@ export default function FriendsPage() {
     try {
       await api(path, { method });
       await load();
+      await loadPeople(0);
       if (q.trim().length >= 2) setFound(await api<Found[]>(`/api/users/search?q=${encodeURIComponent(q.trim())}`));
     } catch (e) {
       setErr((e as ApiError).message);
@@ -107,6 +117,27 @@ export default function FriendsPage() {
               </Row>
             ))}
           </ul>
+        </section>
+      )}
+
+      {people.length > 0 && (
+        <section className="mt-12">
+          <h2 className="font-display text-4xl">Ludzie w Arete</h2>
+          <p className="text-sm text-muted mt-1">Każdy widzi ich aktywności w skrócie. Po zaakceptowaniu prośby - także mapy i szczegóły.</p>
+          <ul className="mt-4 border-t-2 border-ink">
+            {people.map((u) => (
+              <Row key={u.username} u={u}>
+                {u.following === "none" && (
+                  <button className={`${small} btn-primary`} onClick={() => act(`/api/follows/${u.username}`, "POST")}>Obserwuj</button>
+                )}
+                {u.following === "pending" && <span className="label self-center">prośba wysłana</span>}
+                {u.following === "accepted" && <span className="label self-center text-go">obserwujesz</span>}
+              </Row>
+            ))}
+          </ul>
+          {peopleMore && (
+            <button className="btn btn-ghost mt-4" onClick={() => loadPeople(peoplePage + 1)}>Więcej osób</button>
+          )}
         </section>
       )}
 

@@ -29,7 +29,11 @@ class MetricsIn(BaseModel):
     body_battery_morning: int | None = None
     rhr: int | None = None
     calories_burned_total: int | None = None
+    calories_burned_active: int | None = None
     steps: int | None = None
+    sleep_deep_min: int | None = None
+    body_battery_evening: int | None = None
+    stress_avg: int | None = None
     training_status: str | None = None
     vo2max_running: float | None = None
     notes: str | None = None

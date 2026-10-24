@@ -88,7 +88,7 @@ function Header() {
         </nav>
         <div className="ml-auto flex gap-2">
           <Link href="/logowanie" className="btn btn-ghost !min-h-[40px] !px-4">Zaloguj</Link>
-          <Link href="/rejestracja" className="btn btn-primary !min-h-[40px] !px-4 hidden sm:inline-flex">Mam zaproszenie</Link>
+          <Link href="/rejestracja" className="btn btn-primary !min-h-[40px] !px-4 hidden sm:inline-flex">Załóż konto</Link>
         </div>
       </div>
     </header>
@@ -116,7 +116,7 @@ function Hero() {
           i rano mówi jedno: co dziś trenować.
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
-          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-7">Mam zaproszenie →</Link>
+          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-7">Załóż konto →</Link>
           <a href="#metryki" className="btn btn-ghost text-lg !min-h-[56px] !px-7">Zobacz metryki</a>
         </div>
       </div>
@@ -351,8 +351,9 @@ function Friends() {
         <Reveal><h2 className="display-xl text-[clamp(48px,7vw,96px)] mt-3">Trenuj sam. Ciesz się razem.</h2></Reveal>
         <Reveal delay={100}>
           <ul className="mt-8 flex flex-col gap-4 text-lg">
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Obserwujesz za zgodą - każda prośba czeka na akceptację.</li>
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Sam wybierasz, co widać: aktywności, HRV, sen, wagę.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Wszyscy widzą tylko skrót: sport, czas, dystans, kalorie.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Mapy, tętno i metryki - dopiero obserwującym, których zaakceptujesz.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Tygodniowy ranking: kroki, kalorie i kilometry na nogach.</li>
             <li className="flex gap-3"><span className="text-accent font-bold">→</span>Mapa trasy bez początku i końca - nikt nie trafi pod Twój dom.</li>
             <li className="flex gap-3"><span className="text-accent font-bold">→</span>Brawa i komentarze pod biegiem, rowerem, spacerem.</li>
           </ul>
@@ -422,9 +423,9 @@ function FinalCta() {
         <p className="display-xl text-[clamp(72px,14vw,200px)]">Na start<span className="text-accent">.</span></p>
       </Reveal>
       <Reveal delay={120}>
-        <p className="mt-6 text-xl max-w-xl mx-auto">Arete działa na zaproszenia. Masz link od znajomego? Konto założysz w minutę.</p>
+        <p className="mt-6 text-xl max-w-xl mx-auto">Konto założysz w minutę. Podepnij zegarek i zobacz, co mówią Twoje noce.</p>
         <div className="mt-10 flex flex-wrap justify-center gap-3">
-          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-8">Mam zaproszenie →</Link>
+          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-8">Załóż konto →</Link>
           <Link href="/logowanie" className="btn btn-ghost text-lg !min-h-[56px] !px-8">Mam konto</Link>
         </div>
       </Reveal>

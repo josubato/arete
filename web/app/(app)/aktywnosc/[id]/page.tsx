@@ -90,6 +90,12 @@ export default function ActivityPage() {
         </div>
       </header>
       <h1 className="display-xl text-[56px] sm:text-[96px] mt-4 verdict-in">{a.title || sportLabel(a)}</h1>
+      {a.limited && (
+        <p className="mt-4 border-2 border-ink bg-card p-4 max-w-xl">
+          Widzisz skrót. Mapę, tętno i komentarze zobaczysz, gdy {a.user.display_name} zaakceptuje Twoją prośbę.{" "}
+          <Link href={`/u/${a.user.username}`} className="underline font-semibold">Przejdź do profilu →</Link>
+        </p>
+      )}
 
       {a.route.length > 1 && (
         <div className="relative mt-8 border-2 border-ink shadow-[8px_8px_0_#15171C]">
@@ -139,7 +145,7 @@ export default function ActivityPage() {
         )}
       </section>
 
-      <section id="komentarze" className="mt-10 max-w-2xl">
+      {!a.limited && <section id="komentarze" className="mt-10 max-w-2xl">
         <h2 className="font-display text-4xl">Komentarze <span className="text-muted">{a.comments_list.length}</span></h2>
         <ul className="mt-6 flex flex-col gap-5">
           {a.comments_list.map((c) => (
@@ -173,7 +179,7 @@ export default function ActivityPage() {
           </div>
           {err && <p className="text-halt text-sm">{err}</p>}
         </form>
-      </section>
+      </section>}
     </main>
   );
 }

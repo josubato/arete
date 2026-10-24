@@ -163,6 +163,22 @@ def missing_days(start: date, end: date, include_partial: bool = True) -> list[d
     return sorted(days)
 
 
+def sync_personal(start: date, end: date) -> None:
+    """Tryb oficjalnego Personal API: jeden skrypt na metryki i aktywnosci, bez wysylki na zegarek."""
+    report(status="running", running="true", date_from=start.isoformat(), date_to=end.isoformat())
+    log(f"start synchronizacji (Personal API): {start} -> {end}")
+    ok, msg, out = run_script("garmin_personal_sync.py", ["--from", start.isoformat(), "--to", end.isoformat()])
+    try:
+        api.post(f"{API_URL}/api/plan/sync", timeout=30)
+    except Exception as e:
+        log(f"dopasowanie planu nieudane: {str(e)[:80]}")
+    status = "ok" if ok else "failed"
+    log(f"koniec, status: {status}")
+    push_log(force=True)
+    report(status=status, message=msg[:400], metrics_days=(end - start).days + 1,
+           activities=saved_activities(out))
+
+
 def sync_once(start: date, end: date, only_missing: bool = False,
               skip_partial: bool = False) -> None:
     """
@@ -286,16 +302,26 @@ class AccountRun:
     def __enter__(self):
         push_log(force=True)
         self.dir = tempfile.mkdtemp(prefix="garmin-", dir=TMP_ROOT)
-        c = Client()
-        c.loads(self.acc["tokens"])
-        c.dump(self.dir)
         api.user_id = self.acc["user_id"]
         SCRIPT_ENV.update(GARMINTOKENS=self.dir, ARETE_USER_ID=self.acc["user_id"])
+        if self.personal:
+            # klucz Personal API zamiast tokenow sesji; token okaziciela w self.dir
+            SCRIPT_ENV["GARMIN_PERSONAL_API_KEY"] = self.acc["tokens"]
+        else:
+            c = Client()
+            c.loads(self.acc["tokens"])
+            c.dump(self.dir)
         return self
+
+    @property
+    def personal(self) -> bool:
+        return self.acc.get("mode") == "personal"
 
     def __exit__(self, *exc):
         push_log(force=True)
         try:
+            if self.personal:
+                return False
             c = Client()
             c.load(self.dir)
             fresh = c.dumps()
@@ -361,8 +387,9 @@ def wait_for_api(max_wait_s: int = 300) -> bool:
 
 def handle(acc: dict, args, scheduled: bool) -> None:
     """Zgloszenia z przegladarki tego konta albo przebieg z harmonogramu."""
-    with AccountRun(acc):
+    with AccountRun(acc) as run:
         st = ui_status()
+        sync = (lambda a, b, *_: sync_personal(a, b)) if run.personal else sync_once
         if st.get("requested"):
             log(f"[{acc['username']}] zgloszenie z przegladarki")
             if st.get("requested_from"):
@@ -370,14 +397,19 @@ def handle(acc: dict, args, scheduled: bool) -> None:
                 end = date.fromisoformat(st.get("requested_to") or date.today().isoformat())
             else:
                 start, end = default_range(args.days)
-            sync_once(start, end, bool(st.get("requested_only_missing")),
-                      bool(st.get("requested_skip_partial")))
+            sync(start, end, bool(st.get("requested_only_missing")),
+                 bool(st.get("requested_skip_partial")))
         elif st.get("push_requested"):
-            log(f"[{acc['username']}] zgloszenie wysylki planu z przegladarki")
-            push_once(int(st.get("push_days") or 7))
+            if run.personal:
+                log(f"[{acc['username']}] Personal API jest tylko do odczytu - wysylka na zegarek niedostepna")
+                report(job="push", status="failed",
+                       message="Wysyłka na zegarek wymaga trybu pełnego (login do Garmin Connect)")
+            else:
+                log(f"[{acc['username']}] zgloszenie wysylki planu z przegladarki")
+                push_once(int(st.get("push_days") or 7))
         elif scheduled:
             log(f"[{acc['username']}] synchronizacja z harmonogramu")
-            sync_once(*default_range(args.days))
+            sync(*default_range(args.days))
 
 
 def main():
@@ -395,8 +427,8 @@ def main():
 
     if args.once:
         for acc in accounts():
-            with AccountRun(acc):
-                sync_once(*default_range(args.days))
+            with AccountRun(acc) as run:
+                (sync_personal if run.personal else sync_once)(*default_range(args.days))
         return
 
     threading.Thread(target=garmin_link.serve, args=(API_URL, log), daemon=True,

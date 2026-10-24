@@ -68,6 +68,10 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
         payload["rhr"] = stats["restingHeartRate"]
     if stats.get("totalKilocalories"):
         payload["calories_burned_total"] = int(stats["totalKilocalories"])
+    if stats.get("activeKilocalories"):
+        payload["calories_burned_active"] = int(stats["activeKilocalories"])
+    if stats.get("averageStressLevel") is not None and stats["averageStressLevel"] >= 0:
+        payload["stress_avg"] = int(stats["averageStressLevel"])
     if stats.get("totalSteps"):
         payload["steps"] = stats["totalSteps"]
     # UWAGA: bodyBatteryMostRecentValue to OSTATNI odczyt dnia (wieczorny),

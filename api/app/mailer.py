@@ -19,9 +19,12 @@ INK = "#15171C"
 ACCENT = "#C2410C"
 
 
-def _layout(title: str, lead: str, button: str, url: str, foot: str) -> str:
+def _layout(title: str, lead: str, button: str, url: str, foot: str, code: str = "") -> str:
     t, l, b, f = (html.escape(x) for x in (title, lead, button, foot))
     u = html.escape(url, quote=True)
+    code_row = (f"""<tr><td style="padding:0 24px 24px;font:13px/1.4 Arial,sans-serif;color:#55585F;">albo wpisz kod na stronie:<br>
+<span style="display:inline-block;margin-top:8px;font:700 34px/1 'Courier New',monospace;letter-spacing:8px;color:{INK};border:2px dashed {INK};padding:10px 14px;">{html.escape(code)}</span></td></tr>"""
+                if code else "")
     return f"""<!doctype html><html lang="pl"><body style="margin:0;background:{PAPER};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{PAPER};padding:32px 12px;">
 <tr><td align="center">
@@ -33,6 +36,7 @@ ARETE<span style="color:{ACCENT};">.</span></td></tr>
 <tr><td style="padding:0 24px 28px;">
 <a href="{u}" style="display:inline-block;background:{INK};color:{PAPER};text-decoration:none;font:700 14px/1 Arial,sans-serif;letter-spacing:1px;text-transform:uppercase;padding:14px 22px;">{b} &rarr;</a>
 </td></tr>
+{code_row}
 <tr><td style="padding:0 24px 24px;font:12px/1.5 Arial,sans-serif;color:#6B6E76;">Jeśli przycisk nie działa, wklej w przeglądarkę:<br>
 <span style="word-break:break-all;color:{INK};">{u}</span></td></tr>
 <tr><td style="padding:14px 24px;border-top:1px solid #D9D4C7;font:12px/1.5 Arial,sans-serif;color:#6B6E76;">{f}</td></tr>
@@ -64,13 +68,13 @@ def send(to: str, subject: str, text_body: str, html_body: str) -> None:
         log.error("wysylka maila nie powiodla sie: %s", e.__class__.__name__)
 
 
-def verify_email(to: str, username: str, url: str) -> None:
-    lead = (f"Cześć {username}! Kliknij, żeby potwierdzić adres i dokończyć zakładanie konta. "
-            "Link działa 24 godziny.")
-    foot = "To nie Ty zakładasz konto? Zignoruj tę wiadomość - bez kliknięcia konto nie powstanie."
-    send(to, "Potwierdź adres e-mail - Arete",
-         f"{lead}\n\n{url}\n\n{foot}\n",
-         _layout("Potwierdź adres", lead, "Potwierdzam", url, foot))
+def verify_email(to: str, username: str, url: str, code: str) -> None:
+    lead = (f"Cześć {username}! Kliknij, żeby potwierdzić adres i dokończyć zakładanie konta, "
+            "albo przepisz kod na stronie rejestracji. Link i kod działają 24 godziny.")
+    foot = "To nie Ty zakładasz konto? Zignoruj tę wiadomość - bez potwierdzenia konto nie powstanie."
+    send(to, f"{code} - Twój kod do Arete",
+         f"{lead}\n\nKod: {code}\n\n{url}\n\n{foot}\n",
+         _layout("Potwierdź adres", lead, "Potwierdzam", url, foot, code))
 
 
 def reset_password(to: str, username: str, url: str) -> None:

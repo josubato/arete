@@ -339,7 +339,7 @@ class User(Base):
     i pilnowania unikalnosci sluzy jego HMAC (email_hash), wiec zrzut bazy nie
     zdradza adresow. Z hasla zostaje tylko skrot Argon2id.
 
-    role: owner (Kuba - plan, zaproszenia), user, legacy (tymczasowy wlasciciel
+    role: owner (Kuba - plan), user, legacy (tymczasowy wlasciciel
     danych sprzed kont, przepinany na prawdziwe konto przez `python -m app.cli`).
     """
     __tablename__ = "users"
@@ -359,6 +359,11 @@ class User(Base):
                                                 server_default='["activities"]')
     # na trasach pokazywanych innym ucinamy poczatek i koniec (adres domu)
     hide_route_ends: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # widoczny dla wszystkich: aktywnosci w skrocie (sport, czas, dystans,
+    # kalorie) i miejsce w rankingu; szczegoly tylko dla obserwujacych
+    public_profile: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    watch: Mapped[str | None] = mapped_column(String(20))     # garmin, apple, polar...
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuthSession(Base):
@@ -387,7 +392,7 @@ class AuthToken(Base):
 
 
 class Invite(Base):
-    """Kod zaproszenia - bez niego nie da sie zalozyc konta. W bazie tylko skrot kodu."""
+    """Kody zaproszen (nieuzywane od otwarcia rejestracji, tabela zostaje w schemacie)."""
     __tablename__ = "invites"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -411,13 +416,17 @@ class Throttle(Base):
 
 class GarminAccount(Base):
     """
-    Podpiety Garmin. Tylko tokeny sesji, zaszyfrowane kluczem aplikacji
-    i zwiazane z kontem (AAD = user_id) - hasla do Garmina nie trzymamy.
+    Podpiety Garmin: tokeny sesji albo klucz Personal API, zaszyfrowane
+    kluczem aplikacji i zwiazane z kontem (AAD = user_id). Hasla do Garmina
+    nie trzymamy.
     """
     __tablename__ = "garmin_accounts"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # full: tokeny sesji Garmin Connect (pelne dane, wysylka na zegarek);
+    # personal: klucz oficjalnego Personal API (tylko odczyt)
+    mode: Mapped[str] = mapped_column(String(12), default="full", server_default="full")
     tokens_enc: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="linked")   # linked | error
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -439,6 +448,8 @@ class GarminLinkRequest(Base):
     creds_enc: Mapped[str | None] = mapped_column(Text)
     mfa_code_enc: Mapped[str | None] = mapped_column(Text)
     state: Mapped[str] = mapped_column(String(16), default="pending")
+    mode: Mapped[str] = mapped_column(String(12), default="full", server_default="full")
+    sync_days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

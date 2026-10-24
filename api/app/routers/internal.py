@@ -1,6 +1,12 @@
 """
 Endpointy dla workera (konto serwisowe) i podpinanie Garmina z przegladarki.
 
+Dwa tryby:
+  - full: login i haslo Garmin Connect -> tokeny sesji (pelne dane,
+    wysylka treningow na zegarek),
+  - personal: klucz oficjalnego Garmin Personal API (tylko odczyt, bez
+    statusu treningowego, VO2max i prognoz).
+
 Podpinanie: przegladarka wysyla login i haslo Garmina -> API zapisuje je
 zaszyfrowane jako zgloszenie -> worker odbiera je (long polling), od razu
 kasuje z bazy i loguje sie do Garmina. Gdy Garmin chce kodu z maila, worker
@@ -45,8 +51,12 @@ def _link_aad(req_id) -> str:
 # ---------- przegladarka ----------
 
 class LinkIn(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=200)
+    mode: str = Field(default="full", pattern=r"^(full|personal)$")
+    email: str | None = Field(default=None, max_length=254)
+    password: str | None = Field(default=None, max_length=200)
+    api_key: str | None = Field(default=None, min_length=10, max_length=500)
+    # ile dni historii pobrac na start
+    sync_days: int = Field(default=30, ge=7, le=730)
 
 
 @router.post("/garmin/link")
@@ -54,10 +64,18 @@ def garmin_link(payload: LinkIn, p: Principal = Depends(current_principal),
                 db: Session = Depends(get_user_db)):
     limit_or_429(db, f"garmin-link:{p.user_id}", 6, timedelta(hours=1),
                  "Za dużo prób podpięcia Garmina. Spróbuj za godzinę.")
+    if payload.mode == "personal":
+        if not payload.api_key:
+            raise HTTPException(422, "Wklej klucz Personal API")
+        creds = {"api_key": payload.api_key.strip()}
+    else:
+        if not payload.email or not payload.password:
+            raise HTTPException(422, "Podaj e-mail i hasło do Garmina")
+        creds = {"email": payload.email.strip(), "password": payload.password}
     db.execute(delete(GarminLinkRequest).where(GarminLinkRequest.user_id == p.user_id))
-    req = GarminLinkRequest(id=uuid.uuid4(), user_id=p.user_id, state="pending")
-    req.creds_enc = encrypt(json.dumps({"email": payload.email.strip(), "password": payload.password}),
-                            aad=_link_aad(req.id))
+    req = GarminLinkRequest(id=uuid.uuid4(), user_id=p.user_id, state="pending", mode=payload.mode,
+                            sync_days=payload.sync_days)
+    req.creds_enc = encrypt(json.dumps(creds), aad=_link_aad(req.id))
     db.add(req)
     db.commit()
     return {"id": str(req.id), "state": req.state}
@@ -123,10 +141,10 @@ def link_next(wait: int = 20, db: Session = Depends(get_db)):
             .order_by(GarminLinkRequest.created_at).limit(1).with_for_update(skip_locked=True)
         ).scalar_one_or_none()
         if req:
-            out = {"id": str(req.id), "user_id": str(req.user_id)}
+            out = {"id": str(req.id), "user_id": str(req.user_id), "mode": req.mode}
             if req.state == "pending":
                 creds = json.loads(decrypt(req.creds_enc, aad=_link_aad(req.id)))
-                out.update(kind="login", **creds)
+                out.update(kind="personal" if req.mode == "personal" else "login", **creds)
             else:
                 out.update(kind="mfa", code=decrypt(req.mfa_code_enc, aad=_link_aad(req.id)))
             # dane logowania znikaja z bazy w chwili odbioru
@@ -156,24 +174,27 @@ def link_result(req_id: uuid.UUID, payload: LinkResultIn, db: Session = Depends(
     if payload.state == "linked":
         if not payload.tokens:
             raise HTTPException(422, "Brak tokenów")
-        _save_tokens(db, req.user_id, payload.tokens, "linked", None)
+        _save_tokens(db, req.user_id, payload.tokens, "linked", None, req.mode)
+        days = req.sync_days
         db.commit()
-        # pierwsza synchronizacja nowego konta: ostatnie 30 dni
+        # pierwsza synchronizacja: tyle dni wstecz, ile wybrano przy podpinaniu
         set_context(db, user_id=req.user_id, scope="")
         state = db.execute(select(SyncState)).scalar_one_or_none() or SyncState(user_id=req.user_id)
         state.requested_at = now()
-        state.requested_from = (now() - timedelta(days=29)).date()
+        state.requested_from = (now() - timedelta(days=days - 1)).date()
         state.requested_to = now().date()
         db.add(state)
     db.commit()
     return {"ok": True}
 
 
-def _save_tokens(db: Session, user_id, tokens: str, status: str, error: str | None) -> None:
+def _save_tokens(db: Session, user_id, tokens: str, status: str, error: str | None,
+                 mode: str = "full") -> None:
     acc = db.get(GarminAccount, user_id)
     if acc is None:
         acc = GarminAccount(user_id=user_id, tokens_enc="", status=status)
         db.add(acc)
+    acc.mode = mode
     acc.tokens_enc = encrypt(tokens, aad=_tokens_aad(user_id))
     acc.status, acc.last_error, acc.updated_at = status, error, now()
 
@@ -186,7 +207,7 @@ def accounts(db: Session = Depends(get_db)):
                       .join(User, User.id == GarminAccount.user_id)
                       .where(User.email_verified_at.is_not(None))).all()
     return [{"user_id": str(a.user_id), "username": username, "role": role, "status": a.status,
-             "tokens": decrypt(a.tokens_enc, aad=_tokens_aad(a.user_id))}
+             "mode": a.mode, "tokens": decrypt(a.tokens_enc, aad=_tokens_aad(a.user_id))}
             for a, username, role in rows]
 
 

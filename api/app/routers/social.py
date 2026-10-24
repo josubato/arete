@@ -1,11 +1,14 @@
 """
 Spolecznosc: obserwowanie (zawsze za zgoda), feed aktywnosci, brawa,
-komentarze, profile znajomych z udostepnionymi metrykami.
+komentarze, profile z udostepnionymi metrykami, ranking tygodnia.
 
-Cudze wiersze czytamy tylko w zakresie 'social' (set_context). Polityki
-w bazie przepuszczaja wtedy aktywnosci osob, ktore zaakceptowaly nasza prosbe
-i udostepniaja aktywnosci, a z dziennych metryk - wiersze znajomych; ktore
-kolumny pokazac, decyduje users.share_metrics (filtr ponizej).
+Dwa poziomy widocznosci aktywnosci:
+  - skrot (kazdy zalogowany, gdy wlasciciel ma publiczny profil): sport,
+    data, czas, dystans, kalorie; mozna dac brawo,
+  - pelna (wlasciciel albo zaakceptowany obserwujacy, gdy wlasciciel
+    udostepnia aktywnosci): tytul, mapa, tetno, tempo, komentarze.
+Cudze wiersze czytamy tylko w zakresie 'social' (set_context) - polityki
+RLS przepuszczaja wtedy oba przypadki, a ktore pola wyjda, decyduje _serialize.
 
 Trasy dla innych niz wlasciciel sa przycinane o poczatek i koniec (domyslnie
 300 m) - po surowej trasie latwo trafic pod czyjs dom.
@@ -16,13 +19,14 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, and_, cast, delete, func, or_, select, true
+from sqlalchemy import DateTime, and_, cast, delete, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from ..db import set_context
 from ..deps import Principal, current_principal, get_user_db
 from ..models import ActivityRoute, Comment, DailyMetrics, Follow, Kudos, User, Workout
 from ..security import limit_or_429
+from ..timeutil import local_today
 
 router = APIRouter(tags=["social"], dependencies=[Depends(current_principal)])
 
@@ -119,6 +123,19 @@ def search(q: str, p: Principal = Depends(current_principal), db: Session = Depe
     return [{**_public(u), **_relation(db, p.user_id, u.id)} for u in users]
 
 
+@router.get("/users")
+def directory(page: int = 0, p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
+    """Ludzie w Arete z publicznym profilem, najnowsi najpierw."""
+    size = 30
+    users = db.execute(select(User).where(User.id != p.user_id, User.role != "legacy",
+                                          User.public_profile.is_(True),
+                                          User.email_verified_at.is_not(None))
+                       .order_by(User.created_at.desc()).limit(size + 1).offset(max(page, 0) * size)
+                       ).scalars().all()
+    return {"items": [{**_public(u), **_relation(db, p.user_id, u.id)} for u in users[:size]],
+            "more": len(users) > size}
+
+
 @router.post("/follows/{username}")
 def follow(username: str, p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
     limit_or_429(db, f"follow:{p.user_id}", 60, timedelta(hours=1))
@@ -188,10 +205,20 @@ def _activity_rows(db: Session, viewer: uuid.UUID, where, limit: int, offset: in
     return db.execute(q).all()
 
 
+def full_access(db: Session, viewer: uuid.UUID, owners: list[User]) -> set:
+    """Wlasciciele, ktorych aktywnosci viewer widzi w calosci (nie tylko skrot)."""
+    ids = {u.id for u in owners if u.id != viewer and "activities" in (u.share_metrics or [])}
+    followed = set(db.execute(select(Follow.followee_id).where(
+        Follow.follower_id == viewer, Follow.status == "accepted", Follow.followee_id.in_(ids))
+    ).scalars()) if ids else set()
+    return followed | {viewer}
+
+
 def _serialize(db: Session, viewer: uuid.UUID, rows, route_points: int | None) -> list[dict]:
     ids = [w.id for w, _ in rows]
     if not ids:
         return []
+    full = full_access(db, viewer, [u for _, u in rows])
     kudos = dict(db.execute(select(Kudos.workout_id, func.count()).where(Kudos.workout_id.in_(ids))
                             .group_by(Kudos.workout_id)).all())
     mine = set(db.execute(select(Kudos.workout_id).where(Kudos.workout_id.in_(ids),
@@ -202,7 +229,29 @@ def _serialize(db: Session, viewer: uuid.UUID, rows, route_points: int | None) -
         select(ActivityRoute).where(ActivityRoute.workout_id.in_(ids))).scalars()}
     out = []
     for w, u in rows:
+        base = {
+            "id": str(w.id),
+            "user": _public(u),
+            "mine": u.id == viewer,
+            "limited": u.id not in full,
+            "type": w.type.value,
+            "activity_type": w.activity_type,
+            "date": w.date.isoformat(),
+            "start_time": w.start_time.isoformat() if w.start_time else None,
+            "duration_min": w.duration_min,
+            "distance_km": float(w.distance_km) if w.distance_km is not None else None,
+            "calories": w.calories,
+            "kudos": kudos.get(w.id, 0),
+            "kudoed": w.id in mine,
+        }
+        if u.id not in full:
+            # skrot dla wszystkich: bez tytulu (bywa w nim miejsce), mapy, tetna i komentarzy
+            out.append({**base, "title": None, "avg_pace_min_per_km": None, "avg_hr": None,
+                        "elevation_gain_m": None, "aerobic_te": None, "visibility": w.visibility,
+                        "comments": 0, "route": []})
+            continue
         out.append({
+            **base,
             "id": str(w.id),
             "user": _public(u),
             "mine": u.id == viewer,
@@ -228,10 +277,19 @@ def _serialize(db: Session, viewer: uuid.UUID, rows, route_points: int | None) -
 
 
 @router.get("/feed")
-def feed(page: int = 0, p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
-    """Moje aktywnosci i aktywnosci obserwowanych (RLS w zakresie social przepuszcza tylko je)."""
+def feed(page: int = 0, scope: str = "following", p: Principal = Depends(current_principal),
+         db: Session = Depends(get_user_db)):
+    """
+    following: moje i obserwowanych; all: wszyscy, ktorych widze (publiczne
+    profile w skrocie, obserwowani w calosci) - zawezaja to polityki RLS.
+    """
     size = 15
-    rows = _activity_rows(db, p.user_id, true(), size + 1, max(page, 0) * size)
+    where = true()
+    if scope != "all":
+        followees = select(Follow.followee_id).where(Follow.follower_id == p.user_id,
+                                                     Follow.status == "accepted")
+        where = or_(Workout.user_id == p.user_id, Workout.user_id.in_(followees))
+    rows = _activity_rows(db, p.user_id, where, size + 1, max(page, 0) * size)
     return {"items": _serialize(db, p.user_id, rows[:size], FEED_POINTS), "more": len(rows) > size}
 
 
@@ -247,15 +305,18 @@ def activity(activity_id: uuid.UUID, p: Principal = Depends(current_principal),
              db: Session = Depends(get_user_db)):
     w, u = _visible(db, p.user_id, activity_id)
     item = _serialize(db, p.user_id, [(w, u)], None)[0]
+    item["kudos_list"] = [_public(ku) for ku in db.execute(
+        select(User).join(Kudos, Kudos.user_id == User.id).where(Kudos.workout_id == w.id)
+        .order_by(Kudos.created_at.desc()).limit(50)).scalars()]
+    if item["limited"]:
+        item["comments_list"] = []
+        return item
     item["comments_list"] = [
         {"id": str(c.id), "user": _public(cu), "body": c.body, "created_at": c.created_at.isoformat(),
          "can_delete": cu.id == p.user_id or u.id == p.user_id}
         for c, cu in db.execute(select(Comment, User).join(User, User.id == Comment.user_id)
                                 .where(Comment.workout_id == w.id).order_by(Comment.created_at)).all()
     ]
-    item["kudos_list"] = [_public(ku) for ku in db.execute(
-        select(User).join(Kudos, Kudos.user_id == User.id).where(Kudos.workout_id == w.id)
-        .order_by(Kudos.created_at.desc()).limit(50)).scalars()]
     if u.id == p.user_id:
         item.update(max_hr=w.max_hr, cadence_spm=float(w.cadence_spm) if w.cadence_spm else None,
                     anaerobic_te=float(w.anaerobic_te) if w.anaerobic_te else None)
@@ -307,7 +368,9 @@ def add_comment(activity_id: uuid.UUID, payload: CommentIn, p: Principal = Depen
                 db: Session = Depends(get_user_db)):
     limit_or_429(db, f"comment:{p.user_id}", 30, timedelta(minutes=10),
                  "Zwolnij trochę z komentarzami 🙂")
-    w, _ = _visible(db, p.user_id, activity_id)
+    w, u = _visible(db, p.user_id, activity_id)
+    if u.id not in full_access(db, p.user_id, [u]):
+        raise HTTPException(403, "Komentować mogą obserwujący - wyślij prośbę o obserwowanie.")
     body = payload.body.strip()
     if not body:
         raise HTTPException(422, "Pusty komentarz")
@@ -345,9 +408,15 @@ def profile(username: str, p: Principal = Depends(current_principal), db: Sessio
         "following_count": db.execute(select(func.count()).where(Follow.follower_id == user.id,
                                                                  Follow.status == "accepted")).scalar(),
     }
-    out = {**_public(user), **rel, **counts, "me": me, "visible": visible,
+    public = user.public_profile
+    out = {**_public(user), **rel, **counts, "me": me, "visible": visible, "public": public,
            "shared": user.share_metrics or [], "metrics": {}, "activities": [], "totals": None}
     if not visible:
+        if public:
+            # skrot: ostatnie aktywnosci (czas, dystans, kalorie) i suma z 4 tygodni
+            out["activities"] = _serialize(db, p.user_id,
+                                           _activity_rows(db, p.user_id, Workout.user_id == user.id, 6), None)
+            out["totals"] = _totals(db, user.id)
         return out
 
     shared = set(user.share_metrics or [])
@@ -363,17 +432,55 @@ def profile(username: str, p: Principal = Depends(current_principal), db: Sessio
                     {"date": r.date.isoformat(), "value": float(getattr(r, col))}
                     for r in rows if getattr(r, col) is not None
                 ]
-    if "activities" in shared or me:
+    if "activities" in shared or me or public:
         acts = _activity_rows(db, p.user_id, Workout.user_id == user.id, 6)
         out["activities"] = _serialize(db, p.user_id, acts, FEED_POINTS)
-        since = (now() - timedelta(days=28)).date()
-        social(db)
-        t = db.execute(select(func.count(), func.coalesce(func.sum(Workout.distance_km), 0),
-                              func.coalesce(func.sum(Workout.duration_min), 0))
-                       .where(Workout.user_id == user.id, Workout.planned.is_(False),
-                              Workout.garmin_activity_id.is_not(None), Workout.date >= since)).one()
-        out["totals"] = {"days": 28, "count": t[0], "km": float(t[1]), "minutes": int(t[2])}
+        out["totals"] = _totals(db, user.id)
     return out
+
+
+def _totals(db: Session, owner: uuid.UUID) -> dict:
+    since = (now() - timedelta(days=28)).date()
+    social(db)
+    t = db.execute(select(func.count(), func.coalesce(func.sum(Workout.distance_km), 0),
+                          func.coalesce(func.sum(Workout.duration_min), 0))
+                   .where(Workout.user_id == owner, Workout.planned.is_(False),
+                          Workout.garmin_activity_id.is_not(None), Workout.date >= since)).one()
+    return {"days": 28, "count": t[0], "km": float(t[1]), "minutes": int(t[2])}
+
+
+# ---------- ranking tygodnia ----------
+
+METRICS = {"steps": "steps", "kcal": "active_kcal", "foot_km": "foot_km"}
+
+
+@router.get("/leaderboard")
+def leaderboard(metric: str = "steps", week: int = 0, p: Principal = Depends(current_principal),
+                db: Session = Depends(get_user_db)):
+    """
+    Ranking tygodnia (pon-nd) wsrod publicznych profili: kroki, kalorie
+    aktywne albo dystans na nogach (bieg, marsz, wedrowka - bez roweru).
+    Baza oddaje tylko sumy (arete_leaderboard), nie cudze dzienne wiersze.
+    """
+    col = METRICS.get(metric)
+    if not col:
+        raise HTTPException(422, "metric: steps | kcal | foot_km")
+    week = max(min(week, 0), -52)
+    today = local_today()
+    start = today - timedelta(days=today.weekday()) + timedelta(weeks=week)
+    end = start + timedelta(days=6)
+    rows = db.execute(text("SELECT * FROM arete_leaderboard(:a, :b)"), {"a": start, "b": end}).mappings().all()
+    ranked = sorted((r for r in rows if r[col]), key=lambda r: r[col], reverse=True)
+    items, me = [], None
+    for i, r in enumerate(ranked, 1):
+        row = {"rank": i, "user": {"username": r["username"], "display_name": r["display_name"]},
+               "value": float(r[col]), "me": r["user_id"] == p.user_id}
+        if i <= 50:
+            items.append(row)
+        if row["me"]:
+            me = row
+    return {"metric": metric, "from": start.isoformat(), "to": end.isoformat(),
+            "items": items, "me": me, "participants": len(ranked)}
 
 
 @router.get("/notifications")

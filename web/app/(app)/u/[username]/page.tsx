@@ -10,7 +10,7 @@ import { C } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 
 type Profile = {
-  username: string; display_name: string; me: boolean; visible: boolean;
+  username: string; display_name: string; me: boolean; visible: boolean; public: boolean;
   following: "none" | "pending" | "accepted"; follows_you: string;
   followers_count: number; following_count: number; shared: string[];
   metrics: Record<string, { date: string; value: number }[]>;
@@ -89,16 +89,16 @@ export default function ProfilePage() {
 
       {!p.visible && (
         <div className="mt-10 border-2 border-ink bg-card p-6">
-          <p className="font-display text-3xl">Profil widoczny po akceptacji.</p>
+          <p className="font-display text-3xl">{p.public ? "Widzisz skrót." : "Profil prywatny."}</p>
           <p className="text-muted mt-2">
             {p.following === "pending"
-              ? `${p.display_name} musi zaakceptować Twoją prośbę.`
+              ? `${p.display_name} musi zaakceptować Twoją prośbę - wtedy zobaczysz mapy, tętno i udostępnione metryki.`
               : `Wyślij prośbę - ${p.display_name} zdecyduje, czy i co Ci pokazać.`}
           </p>
         </div>
       )}
 
-      {p.visible && p.totals && (
+      {p.totals && (p.visible || p.public) && (
         <section className="grid grid-cols-3 gap-6 mt-10">
           {[
             { label: "Aktywności · 4 tyg.", v: p.totals.count, d: 0, unit: "" },
@@ -143,7 +143,7 @@ export default function ProfilePage() {
         </section>
       )}
 
-      {p.visible && p.activities.length > 0 && (
+      {p.activities.length > 0 && (
         <section className="mt-14">
           <h2 className="font-display text-4xl mb-6">Ostatnie aktywności</h2>
           <div className="flex flex-col gap-8 max-w-2xl">

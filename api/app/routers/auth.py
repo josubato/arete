@@ -1,37 +1,39 @@
 """
-Konta: rejestracja (kod zaproszenia + potwierdzenie maila), logowanie, sesje,
-nowe haslo, ustawienia udostepniania, usuniecie konta.
+Konta: rejestracja (potwierdzenie maila linkiem albo 6-cyfrowym kodem),
+logowanie, sesje, nowe haslo, ustawienia udostepniania, usuniecie konta.
 
 Odpowiedzi nie zdradzaja, czy dany mail ma konto (rejestracja, przypomnienie
 hasla, ponowny link) - inaczej formularz sluzylby do sprawdzania adresow.
 """
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import mailer
 from ..config import settings
 from ..crypto import decrypt, email_index, encrypt, new_token, normalize_email, token_hash
 from ..db import get_db
-from ..deps import COOKIE, Principal, check_origin, current_principal, require_owner
-from ..models import AuthSession, AuthToken, GarminAccount, Invite, User
+from ..deps import COOKIE, Principal, check_origin, current_principal
+from ..models import AuthSession, AuthToken, GarminAccount, User
 from ..security import (
     RESERVED, USERNAME_RE, client_ip, clear, failures, hash_password, hit, limit_or_429,
     needs_rehash, password_problems, pwned_count, verify_password,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-invites_router = APIRouter(prefix="/invites", tags=["auth"])
 
 VERIFY_TTL = timedelta(hours=24)
 RESET_TTL = timedelta(hours=1)
 FAIL_WINDOW = timedelta(minutes=15)
 MAX_SESSIONS = 10
 SHAREABLE = {"activities", "hrv", "sleep", "rhr", "weight", "body_battery", "steps", "vo2max"}
+WATCHES = {"garmin", "apple", "polar", "suunto", "coros", "fitbit", "samsung", "other", "none"}
+CODE_TRIES = 5          # tyle prob na jeden kod z maila, potem trzeba poprosic o nowy
 
 
 def now() -> datetime:
@@ -54,6 +56,23 @@ def _new_auth_token(db: Session, user: User, purpose: str, ttl: timedelta) -> st
     db.add(AuthToken(id_hash=token_hash(token), user_id=user.id, purpose=purpose,
                      expires_at=now() + ttl))
     return token
+
+
+def _new_code(db: Session, user: User) -> str:
+    """6 cyfr do wpisania na stronie - alternatywa dla klikania w link."""
+    db.execute(delete(AuthToken).where(AuthToken.user_id == user.id, AuthToken.purpose == "vcode"))
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    db.add(AuthToken(id_hash=token_hash(f"{user.id}:{code}"), user_id=user.id, purpose="vcode",
+                     expires_at=now() + VERIFY_TTL))
+    clear(db, f"vcode:{user.id}")
+    return code
+
+
+def _send_verification(db: Session, tasks: BackgroundTasks, user: User, email: str) -> None:
+    token = _new_auth_token(db, user, "verify", VERIFY_TTL)
+    code = _new_code(db, user)
+    db.commit()
+    tasks.add_task(mailer.verify_email, email, user.username, _link("/potwierdz", token), code)
 
 
 def _take_auth_token(db: Session, token: str, purpose: str) -> User:
@@ -102,7 +121,8 @@ class RegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=24)
     email: EmailStr
     password: str = Field(max_length=128)
-    invite: str = Field(min_length=6, max_length=64)
+    # pulapka na boty: pole ukryte przed ludzmi, wypelniaja je tylko skrypty
+    website: str = Field(default="", max_length=200)
 
 
 @router.post("/register", status_code=202)
@@ -111,13 +131,8 @@ def register(payload: RegisterIn, request: Request, tasks: BackgroundTasks,
     check_origin(request)
     ip = client_ip(request)
     limit_or_429(db, f"register:ip:{ip}", 10, timedelta(hours=1))
-
-    invite = db.execute(
-        select(Invite).where(Invite.code_hash == token_hash(payload.invite.strip()))
-        .with_for_update()
-    ).scalar_one_or_none()
-    if not invite or invite.expires_at <= now() or invite.uses >= invite.max_uses:
-        raise HTTPException(400, {"code": "bad_invite", "message": "Kod zaproszenia jest nieważny."})
+    if payload.website:
+        return {"ok": True}          # bot - udajemy, ze sie udalo
 
     username = payload.username.strip().lower()
     if not USERNAME_RE.match(username) or username in RESERVED:
@@ -137,25 +152,48 @@ def register(payload: RegisterIn, request: Request, tasks: BackgroundTasks,
             db.commit()
             tasks.add_task(mailer.already_registered, email, _link("/nowe-haslo", token))
         else:
-            token = _new_auth_token(db, existing, "verify", VERIFY_TTL)
-            db.commit()
-            tasks.add_task(mailer.verify_email, email, existing.username, _link("/potwierdz", token))
+            _send_verification(db, tasks, existing, email)
         return {"ok": True}
 
     user = User(id=uuid.uuid4(), username=username, email_hash=email_index(email),
                 password_hash=hash_password(payload.password), share_metrics=["activities"])
     user.email_enc = encrypt(email, aad=f"email:{user.id}")
     db.add(user)
-    invite.uses += 1
     db.flush()
-    token = _new_auth_token(db, user, "verify", VERIFY_TTL)
-    db.commit()
-    tasks.add_task(mailer.verify_email, email, username, _link("/potwierdz", token))
+    _send_verification(db, tasks, user, email)
     return {"ok": True}
 
 
 class TokenIn(BaseModel):
     token: str = Field(min_length=20, max_length=100)
+
+
+class CodeIn(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+@router.post("/verify-code")
+def verify_code(payload: CodeIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Potwierdzenie 6-cyfrowym kodem z maila. 5 prob na kod - zgadywanie nie ma sensu."""
+    check_origin(request)
+    limit_or_429(db, f"vcode:ip:{client_ip(request)}", 30, timedelta(hours=1))
+    bad = HTTPException(400, {"code": "bad_code", "message": "Zły albo nieaktualny kod."})
+    user = db.execute(select(User).where(User.email_hash == email_index(payload.email))).scalar_one_or_none()
+    if not user:
+        raise bad
+    if not hit(db, f"vcode:{user.id}", CODE_TRIES, VERIFY_TTL):
+        raise HTTPException(429, {"code": "code_locked",
+                                  "message": "Za dużo prób. Wyślij nowy kod i spróbuj jeszcze raz."})
+    row = db.execute(select(AuthToken).where(AuthToken.id_hash == token_hash(f"{user.id}:{payload.code}"),
+                                             AuthToken.purpose == "vcode")).scalar_one_or_none()
+    if not row or row.used_at or row.expires_at <= now():
+        raise bad
+    db.execute(delete(AuthToken).where(AuthToken.user_id == user.id,
+                                       AuthToken.purpose.in_(("vcode", "verify"))))
+    user.email_verified_at = user.email_verified_at or now()
+    _start_session(db, user, request, response)
+    return {"ok": True, "username": user.username}
 
 
 @router.post("/verify")
@@ -182,9 +220,7 @@ def resend(payload: EmailIn, request: Request, tasks: BackgroundTasks, db: Sessi
         return {"ok": True}
     user = db.execute(select(User).where(User.email_hash == email_index(email))).scalar_one_or_none()
     if user and not user.email_verified_at:
-        token = _new_auth_token(db, user, "verify", VERIFY_TTL)
-        db.commit()
-        tasks.add_task(mailer.verify_email, email, user.username, _link("/potwierdz", token))
+        _send_verification(db, tasks, user, email)
     return {"ok": True}
 
 
@@ -278,7 +314,7 @@ def reset(payload: ResetIn, request: Request, response: Response, db: Session = 
 
 def _me(db: Session, user: User) -> dict:
     garmin = db.execute(
-        select(GarminAccount.status, GarminAccount.linked_at, GarminAccount.last_error)
+        select(GarminAccount.status, GarminAccount.linked_at, GarminAccount.last_error, GarminAccount.mode)
         .where(GarminAccount.user_id == user.id)
     ).first()
     return {
@@ -289,9 +325,12 @@ def _me(db: Session, user: User) -> dict:
         "role": user.role,
         "share_metrics": user.share_metrics or [],
         "hide_route_ends": user.hide_route_ends,
+        "public_profile": user.public_profile,
+        "watch": user.watch,
+        "onboarded": user.onboarded_at is not None,
         "created_at": user.created_at.isoformat(),
         "garmin": ({"status": garmin.status, "linked_at": garmin.linked_at.isoformat(),
-                    "error": garmin.last_error} if garmin else None),
+                    "error": garmin.last_error, "mode": garmin.mode} if garmin else None),
     }
 
 
@@ -310,6 +349,9 @@ class MeIn(BaseModel):
     display_name: str | None = Field(default=None, max_length=60)
     share_metrics: list[str] | None = None
     hide_route_ends: bool | None = None
+    public_profile: bool | None = None
+    watch: str | None = Field(default=None, max_length=20)
+    onboarded: bool | None = None
 
 
 @router.patch("/me")
@@ -321,6 +363,14 @@ def update_me(payload: MeIn, p: Principal = Depends(current_principal), db: Sess
         user.share_metrics = sorted(set(payload.share_metrics) & SHAREABLE)
     if payload.hide_route_ends is not None:
         user.hide_route_ends = payload.hide_route_ends
+    if payload.public_profile is not None:
+        user.public_profile = payload.public_profile
+    if payload.watch is not None:
+        if payload.watch not in WATCHES:
+            raise HTTPException(422, "Nieznany zegarek")
+        user.watch = payload.watch
+    if payload.onboarded:
+        user.onboarded_at = user.onboarded_at or now()
     db.commit()
     return _me(db, user)
 
@@ -379,39 +429,4 @@ def delete_account(payload: DeleteIn, response: Response,
     db.delete(user)
     db.commit()
     response.delete_cookie(COOKIE, path="/", secure=settings.cookie_secure, samesite="lax")
-    return {"ok": True}
-
-
-# ---------- zaproszenia (wlasciciel) ----------
-
-class InviteIn(BaseModel):
-    label: str | None = Field(default=None, max_length=60)
-    max_uses: int = Field(default=1, ge=1, le=20)
-    days: int = Field(default=7, ge=1, le=60)
-
-
-@invites_router.get("")
-def invites(p: Principal = Depends(require_owner), db: Session = Depends(get_db)):
-    rows = db.execute(select(Invite).where(Invite.created_by == p.user_id)
-                      .order_by(Invite.created_at.desc()).limit(50)).scalars().all()
-    return [{"id": str(i.id), "label": i.label, "uses": i.uses, "max_uses": i.max_uses,
-             "expires_at": i.expires_at.isoformat(), "active": i.expires_at > now() and i.uses < i.max_uses}
-            for i in rows]
-
-
-@invites_router.post("")
-def create_invite(payload: InviteIn, p: Principal = Depends(require_owner), db: Session = Depends(get_db)):
-    code = new_token(9)    # 12 znakow, ~72 bity
-    db.add(Invite(code_hash=token_hash(code), label=payload.label, created_by=p.user_id,
-                  expires_at=now() + timedelta(days=payload.days), max_uses=payload.max_uses, uses=0))
-    db.commit()
-    # kod widac tylko teraz - w bazie zostaje skrot
-    return {"code": code, "url": f"{settings.public_url.rstrip('/')}/rejestracja#kod={code}"}
-
-
-@invites_router.delete("/{invite_id}")
-def revoke_invite(invite_id: uuid.UUID, p: Principal = Depends(require_owner), db: Session = Depends(get_db)):
-    db.execute(update(Invite).where(Invite.id == invite_id, Invite.created_by == p.user_id)
-               .values(expires_at=func.now()))
-    db.commit()
     return {"ok": True}

@@ -1,32 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { CodeEntry } from "@/components/CodeEntry";
 import { PasswordRules, passwordOk } from "@/components/PasswordRules";
 import { api, ApiError } from "@/lib/api";
-import { hashParam } from "@/lib/safe";
 
 const USERNAME = /^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$/;
 
 export default function RegisterPage() {
-  const [f, setF] = useState({ invite: "", username: "", email: "", password: "", password2: "" });
+  // website: pulapka na boty (pole niewidoczne dla ludzi)
+  const [f, setF] = useState({ username: "", email: "", password: "", password2: "", website: "" });
   const [consent, setConsent] = useState(false);
   const [err, setErr] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [resent, setResent] = useState(false);
-
-  useEffect(() => {
-    const kod = hashParam("kod");
-    if (kod) setF((x) => ({ ...x, invite: kod }));
-  }, []);
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setF({ ...f, [k]: k === "username" ? e.target.value.toLowerCase().replace(/\s/g, "") : e.target.value });
 
   const userOk = USERNAME.test(f.username);
   const same = f.password === f.password2;
-  const ready = f.invite.length >= 6 && userOk && f.email.includes("@") && passwordOk(f.password) && same && consent;
+  const ready = userOk && f.email.includes("@") && passwordOk(f.password) && same && consent;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,7 +30,7 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await api("/api/auth/register", { method: "POST",
-        json: { invite: f.invite.trim(), username: f.username, email: f.email, password: f.password } });
+        json: { username: f.username, email: f.email, password: f.password, website: f.website } });
       setDone(true);
     } catch (e) {
       setErr((e as ApiError).problems);
@@ -50,27 +45,25 @@ export default function RegisterPage() {
         <p className="label">Prawie gotowe</p>
         <h1 className="display-xl text-[64px] sm:text-[80px] mt-2">Sprawdź skrzynkę</h1>
         <p className="mt-6 text-lg">
-          Wysłaliśmy link na <b>{f.email}</b>. Kliknij go w ciągu 24 godzin - dopiero wtedy konto powstanie na dobre.
+          Wysłaliśmy maila na <b>{f.email}</b>. Kliknij w nim przycisk albo przepisz tutaj 6-cyfrowy kod.
+          Dopóki tego nie zrobisz, nie da się zalogować.
         </p>
-        <p className="mt-4 text-muted text-sm">Nie widzisz maila? Zajrzyj do spamu albo:</p>
-        {!resent ? (
-          <button className="btn btn-ghost mt-3" onClick={async () => {
-            await api("/api/auth/resend", { method: "POST", json: { email: f.email } }).catch(() => {});
-            setResent(true);
-          }}>Wyślij jeszcze raz</button>
-        ) : <p className="text-go text-sm mt-3">Wysłane ponownie.</p>}
+        <div className="mt-8">
+          <CodeEntry email={f.email} onDone={() => { window.location.href = "/dzis"; }} />
+        </div>
       </div>
     );
   }
 
   return (
     <>
-      <p className="label">Z zaproszeniem</p>
+      <p className="label">Za darmo, w minutę</p>
       <h1 className="display-xl text-[64px] sm:text-[80px] mt-2">Załóż konto</h1>
       <form onSubmit={submit} className="mt-8 flex flex-col gap-5" noValidate>
-        <div>
-          <label htmlFor="invite" className="label">Kod zaproszenia</label>
-          <input id="invite" className="field mt-2 font-mono" required autoComplete="off" value={f.invite} onChange={set("invite")} />
+        {/* pulapka na boty - ukryta przed ludzmi i czytnikami ekranu */}
+        <div aria-hidden="true" className="absolute -left-[9999px] w-px h-px overflow-hidden">
+          <label htmlFor="website">Strona WWW</label>
+          <input id="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} />
         </div>
         <div>
           <label htmlFor="username" className="label">Nazwa użytkownika</label>
@@ -105,7 +98,8 @@ export default function RegisterPage() {
                  onChange={(e) => setConsent(e.target.checked)} />
           <span>
             Zgadzam się na przetwarzanie moich danych o zdrowiu i aktywności (sen, tętno, HRV, treningi)
-            w celu działania Arete. Mogę w każdej chwili usunąć konto razem z danymi.{" "}
+            w celu działania Arete. Inni użytkownicy zobaczą moją nazwę i aktywności w skrócie (czas,
+            dystans, kalorie) - wyłączę to w ustawieniach. Mogę w każdej chwili usunąć konto razem z danymi.{" "}
             <Link href="/prywatnosc" className="underline" target="_blank">Jak chronimy dane</Link>
           </span>
         </label>

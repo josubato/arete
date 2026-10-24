@@ -68,7 +68,7 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-# ---------- losowe tokeny (sesje, linki z maili, zaproszenia) ----------
+# ---------- losowe tokeny (sesje, linki i kody z maili) ----------
 
 def new_token(nbytes: int = 32) -> str:
     return secrets.token_urlsafe(nbytes)

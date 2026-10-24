@@ -154,7 +154,7 @@ testy ─► obrazy kontenerów (tylko zmienione usługi) ─► Packer ─► t
 | UI Prometheusa | `gcloud compute ssh arete-monitoring-xxxx --tunnel-through-iap -- -L 9090:localhost:9090`, potem http://localhost:9090 |
 | Rollback | `gcloud compute images deprecate <najnowszy> --state=DEPRECATED`, potem `terraform apply` (rodzina wskaże poprzedni obraz) |
 | Ponowne podpięcie Garmina | W aplikacji: Ustawienia → Garmin (login + ewentualny kod MFA) |
-| Polecenia kont (zaproszenie itd.) | SSH na API: `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli --help` |
+| Polecenia kont (create-owner itd.) | SSH na API: `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli --help` |
 
 ## Konta użytkowników
 
@@ -178,7 +178,7 @@ Wdrożenie, krok po kroku:
    Certyfikat Google wystawi się sam.
 5. **Otwarcie.** W tfvars ustaw `public_app = true`. Od tej chwili strona i API są publiczne
    (logowanie kontami Arete), a Grafana dalej stoi za IAP.
-6. **Zaproszenia** generujesz w aplikacji: Ustawienia → Zaproszenia.
+6. **Rejestracja jest otwarta**: mail z linkiem albo 6-cyfrowym kodem. Po pierwszym logowaniu pop-up z wyborem zegarka i podpięciem Garmina (oficjalny klucz Personal API albo pełny login).
 
 **Klucz danych:** `arete-data-key` przy przeprowadzce przenieś razem z bazą. Nowy klucz
 oznacza, że maile i tokeny Garmina będą nie do odczytu.

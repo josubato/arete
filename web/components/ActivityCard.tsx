@@ -38,6 +38,7 @@ export function ActivityCard({ a }: { a: Activity }) {
           <p className="label">{sportLabel(a)} · {whenLabel(a)}</p>
         </div>
         {a.visibility === "private" && <span className="label border border-line px-2 py-0.5">tylko Ty</span>}
+        {a.limited && <span className="label border border-line px-2 py-0.5" title="Szczegóły widzą obserwujący">skrót</span>}
       </header>
 
       <Link href={href} className="block px-4 sm:px-5 pt-3">
@@ -73,13 +74,19 @@ export function ActivityCard({ a }: { a: Activity }) {
 
       <footer className="flex items-center gap-4 px-4 sm:px-5 py-3">
         <Kudos ref={kudos} activityId={a.id} initial={a.kudos} kudoed={a.kudoed} disabled={a.mine} />
-        <Link href={`${href}#komentarze`} className="inline-flex items-center gap-2 h-11 px-3 rounded-full hover:bg-track">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M4 5h16v11H9l-5 4V5Z" strokeLinejoin="round" />
-          </svg>
-          <span className="font-mono text-sm">{a.comments}</span>
-          <span className="sr-only">komentarzy</span>
-        </Link>
+        {a.limited ? (
+          <Link href={`/u/${a.user.username}`} className="text-sm text-muted hover:text-ink ml-auto">
+            Obserwuj, żeby zobaczyć mapę i szczegóły →
+          </Link>
+        ) : (
+          <Link href={`${href}#komentarze`} className="inline-flex items-center gap-2 h-11 px-3 rounded-full hover:bg-track">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M4 5h16v11H9l-5 4V5Z" strokeLinejoin="round" />
+            </svg>
+            <span className="font-mono text-sm">{a.comments}</span>
+            <span className="sr-only">komentarzy</span>
+          </Link>
+        )}
       </footer>
     </article>
   );

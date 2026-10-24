@@ -62,14 +62,18 @@ export default function LoginPage() {
         </div>
         {err && <p className="text-halt text-sm pop-in" role="alert">{err}</p>}
         {unverified && !resent && (
-          <button type="button" onClick={resend} className="text-sm underline self-start">Wyślij link potwierdzający jeszcze raz</button>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <Link href={`/potwierdz${login.includes("@") ? `?email=${encodeURIComponent(login)}` : ""}`} className="underline">
+              Mam kod z maila
+            </Link>
+            <button type="button" onClick={resend} className="underline">Wyślij nowy mail</button>
+          </div>
         )}
         {resent && <p className="text-go text-sm">Jeśli konto czeka na potwierdzenie, nowy link jest w drodze.</p>}
         <button className="btn btn-primary mt-2" disabled={busy}>{busy ? "Loguję…" : "Zaloguj się"}</button>
       </form>
       <p className="mt-10 text-sm text-muted">
-        Nie masz konta? Arete działa na zaproszenia - poproś znajomego o link,
-        a potem <Link href="/rejestracja" className="underline text-ink">zarejestruj się</Link>.
+        Nie masz konta? <Link href="/rejestracja" className="underline text-ink">Załóż je w minutę</Link>.
       </p>
     </>
   );
