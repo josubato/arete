@@ -58,72 +58,8 @@ WARMUP_NOTE = (
     "butt kicks 20 m, A-skip 20 m, knee-to-wall 10x, 2-3 przyspieszenia 50 m."
 )
 
-# Identyfikatory cwiczen z katalogu Garmina - dzieki nim zegarek pokaze animacje.
-# Nazwy zweryfikowane pobieznie; jesli ktores nie zadziala, krok i tak powstanie,
-# tylko bez animacji.
-def load_catalog() -> dict | None:
-    """Katalog cwiczen pobrany przez garmin_exercises.py, jesli istnieje."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exercises.json")
-    if os.path.exists(path):
-        import json
-        try:
-            return json.load(open(path, encoding="utf-8"))
-        except Exception:
-            return None
-    return None
-
-
-CATALOG = load_catalog()
-
-
-def find_in_catalog(name: str) -> tuple[str, str] | None:
-    """Szuka cwiczenia w pobranym katalogu po slowach z nazwy."""
-    if not CATALOG:
-        return None
-    words = [w for w in name.lower().replace("-", " ").split() if len(w) > 3]
-    best = None
-    for cat, items in CATALOG.items():
-        for ex in items:
-            low = ex.lower()
-            score = sum(1 for w in words if w in low)
-            if score and (best is None or score > best[0]):
-                best = (score, cat, ex)
-    return (best[1], best[2]) if best else None
-
-
-# Pary (category, exerciseName) z katalogu Garmina.
-# Oznaczone [ok] pochodza z prawdziwych treningow na tym koncie i sa pewne.
-# Pozostale to najlepsze dopasowanie po nazwie - jesli ktores nie zadziala,
-# zegarek pokaze krok bez animacji, ale trening zadziala.
-EXERCISE_MAP = {
-    "wyciskanie":     ("BENCH_PRESS", "BARBELL_BENCH_PRESS"),        # [ok]
-    "dipy":           ("TRICEPS_EXTENSION", "BODY_WEIGHT_DIP"),      # [ok]
-    "podciaganie":    ("PULL_UP", "PULL_UP"),
-    "lat":            ("PULL_UP", "KNEELING_LAT_PULLDOWN"),          # [ok]
-    "ohp":            ("SHOULDER_PRESS", "BARBELL_OVERHEAD_PRESS"),
-    "biceps":         ("CURL", "BARBELL_BICEPS_CURL"),
-    "triceps":        ("TRICEPS_EXTENSION", "CABLE_KICKBACK"),       # [ok]
-    "plank":          ("PLANK", "PLANK"),
-    "wioslowanie":    ("ROW", "BARBELL_ROW"),
-    "face pull":      ("ROW", "FACE_PULL"),
-    "wznosy bokiem":  ("LATERAL_RAISE", "LATERAL_RAISE"),
-    "glute bridge":   ("HIP_RAISE", "GLUTE_BRIDGE"),
-    "bss":            ("LUNGE", "BULGARIAN_SPLIT_SQUAT"),
-    "przysiad bulgarski": ("LUNGE", "BULGARIAN_SPLIT_SQUAT"),
-    "nordic":         ("CURL", "NORDIC_HAMSTRING_CURL"),
-    "wspiecia":       ("CALF_RAISE", "STANDING_CALF_RAISE"),
-    "clamshell":      ("HIP_RAISE", "CLAM"),
-    # core
-    "hanging leg":    ("HIP_RAISE", "HANGING_KNEE_RAISE"),
-    "hanging knee":   ("HIP_RAISE", "HANGING_KNEE_RAISE"),
-    "russian twist":  ("CORE", "RUSSIAN_TWIST"),
-    "mountain climb": ("CORE", "MOUNTAIN_CLIMBER"),
-    "hollow hold":    ("CORE", "HOLLOW_HOLD"),
-    "plank boczny":   ("PLANK", "SIDE_PLANK"),
-    "dead bug":       ("CORE", "DEAD_BUG"),
-    "bird dog":       ("CORE", "BIRD_DOG"),
-    "single-leg balance": ("BALANCE", "SINGLE_LEG_BALANCE"),
-}
+# cwiczenia -> pary z oficjalnego katalogu Garmina (zegarek pokazuje animacje)
+from garmin_exercise_map import resolve  # noqa: E402
 
 
 # ---------- budowanie struktury treningu ----------
@@ -391,17 +327,12 @@ def build_strength(title: str, exercises: list[tuple],
         rest_s = float(item[4]) if len(item) > 4 else 90.0
         # zakres powtorzen i RIR z planu - zegarek dostaje jedna liczbe, reszta w opisie
         note = item[5] if len(item) > 5 and item[5] else None
+        # para z biblioteki Kreatora, jesli jest
+        hint = item[6] if len(item) > 6 else None
 
-        hit = find_in_catalog(name)
-        if hit:
-            cat, ex = hit
-        else:
-            # najdluzszy pasujacy klucz - inaczej "OHP - wyciskanie nad glowe"
-            # trafiloby w "wyciskanie" i wyszloby wyciskanie na lawce
-            low = name.lower()
-            matches = [k for k in EXERCISE_MAP if k in low]
-            key = max(matches, key=len) if matches else None
-            cat, ex = EXERCISE_MAP.get(key, (None, None))
+        cat, ex = resolve(name, hint) or (None, None)
+        if not cat:
+            print(f"    [uwaga] '{name}' nie ma odpowiednika w katalogu Garmina - krok bez animacji")
 
         group_order = order
         order += 1
@@ -598,7 +529,7 @@ def main():
         for cw in pending:
             exercises = [
                 (e["name"], int(e.get("sets") or 3), int(e.get("reps") or 10),
-                 "reps", int(e.get("rest") or 90))
+                 "reps", int(e.get("rest") or 90), None, e.get("garmin"))
                 for e in cw.get("exercises", [])
             ]
             weights = {e["name"]: e["weight_kg"] for e in cw.get("exercises", [])
@@ -610,7 +541,7 @@ def main():
 
             if args.dry_run:
                 print(f"  [dry-run] {label}  ({len(exercises)} cwiczen, {n} krokow)")
-                for name_, sets_, amt, mode_, rest_ in exercises:
+                for name_, sets_, amt, mode_, rest_, *_ in exercises:
                     print(f"              {sets_}x {name_} po {amt}, przerwa {rest_}s")
                 ok += 1
                 continue

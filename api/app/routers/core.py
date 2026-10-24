@@ -496,8 +496,11 @@ def custom_pending(db: Session = Depends(get_user_db)):
         select(CustomWorkout).where(CustomWorkout.pushed_at.is_(None))
         .order_by(CustomWorkout.created_at)
     ).scalars().all()
+    from ..services.exercise_library import garmin_pair
+    # para z katalogu Garmina z biblioteki - zegarek pokaze animacje cwiczenia
     return [{
-        "id": str(r.id), "name": r.name, "exercises": r.exercises or [],
+        "id": str(r.id), "name": r.name,
+        "exercises": [{**e, "garmin": garmin_pair(e.get("name", ""))} for e in (r.exercises or [])],
         "scheduled_for": r.scheduled_for.isoformat() if r.scheduled_for else None,
     } for r in rows]
 

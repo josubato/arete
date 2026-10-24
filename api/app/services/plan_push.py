@@ -54,8 +54,13 @@ def base_spec(w: Workout) -> dict:
     }
 
 
+# podbij, gdy zmienia sie sposob budowania treningu w workerze (np. mapa cwiczen
+# Garmina) - sesje juz wyslane dostana akcje "update" i pojda na zegarek na nowo
+PUSH_FORMAT = 2
+
+
 def signature(spec: dict) -> str:
-    raw = json.dumps(spec, sort_keys=True, ensure_ascii=False, default=str)
+    raw = json.dumps({**spec, "_format": PUSH_FORMAT}, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 

@@ -88,11 +88,11 @@ EXERCISES = [
        ["lower_back", "glutes", "hamstrings"], ["traps", "forearms", "quads"], 3, 6, rest=180),
 
     # --- Barki ---
-    ex("OHP nad głowę", "Barki", "SHOULDER_PRESS", "BARBELL_OVERHEAD_PRESS",
+    ex("OHP nad głowę", "Barki", "SHOULDER_PRESS", "OVERHEAD_BARBELL_PRESS",
        ["front_delts", "side_delts"], ["triceps", "traps"], 3, 9),
     ex("Arnold press", "Barki", "SHOULDER_PRESS", "ARNOLD_PRESS",
        ["front_delts", "side_delts"], ["triceps"], 3, 12, verified=True),
-    ex("Wznosy bokiem hantli", "Barki", "LATERAL_RAISE", "LATERAL_RAISE",
+    ex("Wznosy bokiem hantli", "Barki", "LATERAL_RAISE", "DUMBBELL_LATERAL_RAISE",
        ["side_delts"], [], 3, 13, rest=60),
     ex("Wznosy w opadzie", "Barki", "LATERAL_RAISE", "BENT_OVER_LATERAL_RAISE",
        ["rear_delts"], ["traps"], 3, 15, rest=60),
@@ -100,13 +100,13 @@ EXERCISES = [
     # --- Ramiona ---
     ex("Uginanie ramion ze sztangą", "Ramiona", "CURL", "BARBELL_BICEPS_CURL",
        ["biceps"], ["forearms"], 3, 10, rest=60),
-    ex("Uginanie hantli młotkowe", "Ramiona", "CURL", "HAMMER_CURL",
+    ex("Uginanie hantli młotkowe", "Ramiona", "CURL", "DUMBBELL_HAMMER_CURL",
        ["biceps", "forearms"], [], 3, 12, rest=60),
     ex("Dipy", "Ramiona", "TRICEPS_EXTENSION", "BODY_WEIGHT_DIP",
        ["triceps", "chest"], ["front_delts"], 3, 10, verified=True),
     ex("Triceps na wyciągu", "Ramiona", "TRICEPS_EXTENSION", "CABLE_KICKBACK",
        ["triceps"], [], 3, 12, rest=60, verified=True),
-    ex("Wyciskanie francuskie", "Ramiona", "TRICEPS_EXTENSION", "SKULL_CRUSHER",
+    ex("Wyciskanie francuskie", "Ramiona", "TRICEPS_EXTENSION", "LYING_EZ_BAR_TRICEPS_EXTENSION",
        ["triceps"], [], 3, 10, rest=60),
 
     # --- Nogi ---
@@ -114,7 +114,7 @@ EXERCISES = [
        ["quads", "glutes"], ["hamstrings", "lower_back", "abs"], 3, 8, rest=180),
     ex("Goblet squat", "Nogi", "SQUAT", "GOBLET_SQUAT",
        ["quads", "glutes"], ["abs"], 3, 12),
-    ex("Przysiad bułgarski (BSS)", "Nogi", "LUNGE", "BULGARIAN_SPLIT_SQUAT",
+    ex("Przysiad bułgarski (BSS)", "Nogi", "LUNGE", "DUMBBELL_BULGARIAN_SPLIT_SQUAT",
        ["quads", "glutes"], ["hamstrings", "adductors"], 3, 10,
        note="Jednostronność jest kluczowa dla biegacza."),
     ex("Wykroki chodzone", "Nogi", "LUNGE", "WALKING_LUNGE",
@@ -122,24 +122,24 @@ EXERCISES = [
     ex("RDL - martwy ciąg rumuński", "Nogi", "DEADLIFT", "ROMANIAN_DEADLIFT",
        ["hamstrings", "glutes"], ["lower_back"], 3, 10, rest=120,
        note="Najważniejsze ćwiczenie biegacza na tylne uda."),
-    ex("Nordic curl - negatywy", "Nogi", "CURL", "NORDIC_HAMSTRING_CURL",
+    ex("Nordic curl - negatywy", "Nogi", "LEG_CURL", "LEG_CURL",
        ["hamstrings"], ["glutes", "calves"], 3, 7, rest=120),
     ex("Wspięcia na palce jednonóż", "Nogi", "CALF_RAISE", "STANDING_CALF_RAISE",
        ["calves"], [], 3, 15, rest=60),
-    ex("Step-upy", "Nogi", "STEP_UP", "STEP_UP",
+    ex("Step-upy", "Nogi", "SQUAT", "DUMBBELL_STEP_UP",
        ["quads", "glutes"], ["calves"], 3, 12),
 
     # --- Pośladki i prewencja ---
-    ex("Hip thrust", "Pośladki", "HIP_RAISE", "BARBELL_HIP_THRUST",
+    ex("Hip thrust", "Pośladki", "HIP_RAISE", "BARBELL_HIP_THRUST_WITH_BENCH",
        ["glutes"], ["hamstrings"], 3, 12, rest=120),
-    ex("Glute bridge", "Pośladki", "HIP_RAISE", "GLUTE_BRIDGE",
+    ex("Glute bridge", "Pośladki", "HIP_RAISE", "HIP_RAISE",
        ["glutes"], ["hamstrings", "abs"], 3, 15, rest=60),
-    ex("Clamshells z taśmą", "Prewencja", "HIP_RAISE", "CLAM",
+    ex("Clamshells z taśmą", "Prewencja", "BANDED_EXERCISES", "CLAM_SHELLS",
        ["glutes"], [], 3, 15, rest=60,
        note="Pośladek średni - stabilizacja biodra w fazie podporu."),
-    ex("Band walks", "Prewencja", "HIP_RAISE", "LATERAL_BAND_WALK",
+    ex("Band walks", "Prewencja", "HIP_STABILITY", "LATERAL_WALKS_WITH_BAND_AT_ANKLES",
        ["glutes"], ["quads"], 3, 15, rest=60),
-    ex("Single-leg balance", "Prewencja", "BALANCE", "SINGLE_LEG_BALANCE",
+    ex("Single-leg balance", "Prewencja", "HIP_STABILITY", "HIP_STABILITY",
        ["calves", "glutes"], ["quads"], 3, 30, mode="time", rest=30,
        note="Oczy zamknięte zwiększają trudność."),
 
@@ -148,19 +148,19 @@ EXERCISES = [
        ["abs"], ["obliques", "lower_back"], 3, 60, mode="time", rest=45),
     ex("Plank boczny", "Brzuch", "PLANK", "SIDE_PLANK",
        ["obliques"], ["abs"], 3, 40, mode="time", rest=45),
-    ex("Hanging leg raises", "Brzuch", "HIP_RAISE", "HANGING_KNEE_RAISE",
+    ex("Hanging leg raises", "Brzuch", "LEG_RAISE", "HANGING_LEG_RAISE",
        ["abs", "hip_flexors"], ["forearms"], 3, 10, rest=60),
     ex("Russian twists", "Brzuch", "CORE", "RUSSIAN_TWIST",
        ["obliques"], ["abs"], 3, 20, rest=60),
-    ex("Mountain climbers", "Brzuch", "CORE", "MOUNTAIN_CLIMBER",
+    ex("Mountain climbers", "Brzuch", "PLANK", "MOUNTAIN_CLIMBER",
        ["abs", "hip_flexors"], ["front_delts"], 3, 30, mode="time", rest=45),
-    ex("Hollow hold", "Brzuch", "CORE", "HOLLOW_HOLD",
+    ex("Hollow hold", "Brzuch", "CRUNCH", "HOLLOW_ROCK",
        ["abs"], ["hip_flexors"], 3, 30, mode="time", rest=45),
-    ex("Dead bug", "Brzuch", "CORE", "DEAD_BUG",
+    ex("Dead bug", "Brzuch", "HIP_STABILITY", "DEAD_BUG",
        ["abs"], ["hip_flexors"], 3, 10, rest=45),
-    ex("Bird dog", "Brzuch", "CORE", "BIRD_DOG",
+    ex("Bird dog", "Brzuch", "WARM_UP", "OPPOSITE_ARM_AND_LEG_BALANCE",
        ["lower_back", "glutes"], ["abs"], 3, 10, rest=45),
-    ex("Pallof press", "Brzuch", "CORE", "PALLOF_PRESS",
+    ex("Pallof press", "Brzuch", "CHOP", "HALF_KNEELING_STABILITY_CHOP",
        ["obliques"], ["abs"], 3, 12, rest=45,
        note="Antyrotacja - core uczy się opierać skręcaniu."),
 ]
@@ -203,3 +203,11 @@ def catalog() -> dict:
         "muscles": MUSCLES,
         "groups": GROUPS,
     }
+
+
+def garmin_pair(name: str) -> list[str] | None:
+    """(kategoria, nazwa) z katalogu Garmina dla cwiczenia z biblioteki."""
+    for e in EXERCISES:
+        if e["name"] == name:
+            return [e["category"], e["garmin_name"]]
+    return None
