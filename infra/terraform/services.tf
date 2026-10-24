@@ -89,7 +89,8 @@ module "worker" {
   data_disk_gb    = 10
 
   env = merge(local.common_env, {
-    ARETE_API_URL          = local.app_url
+    # przez sslip.io - niezalezne od DNS domeny i proxy Cloudflare
+    ARETE_API_URL          = "https://${local.sslip_domain}"
     ARETE_SERVICE_AUDIENCE = var.iap_oauth_client_id
     # dopoki API stoi za IAP, token idzie tez w Proxy-Authorization
     ARETE_BEHIND_IAP = var.public_app ? "" : "1"
