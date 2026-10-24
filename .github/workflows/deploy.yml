@@ -26,7 +26,8 @@ concurrency:
 # patrz tj-actions/changed-files, 2025). Dependabot podbija SHA razem z tagiem.
 permissions:
   contents: read
-  id-token: write # token OIDC dla Workload Identity Federation
+  pull-requests: read # paths-filter czyta liste zmienionych plikow PR-a
+  id-token: write     # token OIDC dla Workload Identity Federation
 
 env:
   PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}

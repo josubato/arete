@@ -7,6 +7,11 @@ updates:
     schedule: { interval: weekly, day: monday }
     groups:
       minor-patch: { update-types: [minor, patch] }
+    # nowe wersje glowne (Next 16, Tailwind 4...) zmieniaja API - przechodzimy
+    # na nie swiadomie; poprawki bezpieczenstwa i tak przychodza od razu
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directories: [/api, /worker]
