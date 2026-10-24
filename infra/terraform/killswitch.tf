@@ -22,6 +22,7 @@ resource "google_service_account" "killswitch" {
 resource "google_project_iam_member" "killswitch" {
   for_each = toset([
     "roles/billing.projectManager", # odpiecie konta rozliczeniowego
+    "roles/browser",                # odczyt stanu billingu (resourcemanager.projects.get)
     "roles/run.invoker",            # wyzwalacz Pub/Sub wola funkcje tym kontem
     "roles/logging.logWriter",
   ])

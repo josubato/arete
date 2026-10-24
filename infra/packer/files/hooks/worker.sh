@@ -11,3 +11,5 @@ if [ -z "$(ls -A /data/garth)" ]; then
   fi
 fi
 chmod 700 /data/garth
+# kontener dziala jako app (uid 10001) - pliki musza byc jego
+chown -R 10001:10001 /data/garth /data/logs

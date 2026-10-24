@@ -47,6 +47,7 @@ services:
 
   # Demon synchronizacji z Garminem. Jedyny kontener, ktory zna haslo do
   # Garmina (z .env). Tokeny sesji trzymane w wolumenie, logi w worker/logs.
+  # Kontener dziala jako uzytkownik app (uid 10001), nie root.
   # Pierwsze logowanie (moze wymagac kodu MFA z maila) - raz, interaktywnie:
   #   docker compose run --rm worker python garmin_sync.py
   worker:
@@ -58,7 +59,7 @@ services:
       ARETE_LOG_DIR: /code/logs
       TZ: Europe/Warsaw
     volumes:
-      - garmin_tokens:/root/.garth
+      - garmin_tokens:/home/app/.garth
       - ./worker/logs:/code/logs
     depends_on:
       - api

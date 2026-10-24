@@ -5,6 +5,6 @@ services:
       - path: /run/arete/env
         format: raw
     volumes:
-      - /data/garth:/root/.garth
+      - /data/garth:/home/app/.garth
       - /data/logs:/code/logs
     restart: unless-stopped

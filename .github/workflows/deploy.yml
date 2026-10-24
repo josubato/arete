@@ -22,6 +22,8 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false # przerwany terraform apply zostawilby blokade stanu
 
+# Akcje przypiete do SHA commitow (tag mozna przestawic na zlosliwy kod -
+# patrz tj-actions/changed-files, 2025). Dependabot podbija SHA razem z tagiem.
 permissions:
   contents: read
   id-token: write # token OIDC dla Workload Identity Federation
@@ -36,8 +38,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -45,16 +47,46 @@ jobs:
       - run: pip install -r api/requirements.txt pytest
       - run: python -m pytest -q
         working-directory: api
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - run: terraform fmt -check -recursive infra/terraform
+
+  # Bramka bezpieczenstwa: znana podatnosc HIGH/CRITICAL w zaleznosciach albo
+  # w konfiguracji infrastruktury zatrzymuje wdrozenie.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: pip-audit (api, worker)
+        run: |
+          pip install pip-audit
+          pip-audit -r api/requirements.txt
+          pip-audit -r worker/requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: npm audit (web)
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+      - name: Trivy - Terraform, Dockerfile, sekrety w repo
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: web/node_modules
 
   changes:
     runs-on: ubuntu-latest
     outputs:
       services: ${{ steps.pick.outputs.services }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -71,27 +103,27 @@ jobs:
           fi
 
   images:
-    needs: [test, changes]
+    needs: [test, security, changes]
     if: github.ref == 'refs/heads/main' && needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.service != 'monitoring'
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         if: matrix.service != 'monitoring'
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         if: matrix.service != 'monitoring'
       - if: matrix.service != 'monitoring'
         run: gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: matrix.service != 'monitoring'
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         if: matrix.service != 'monitoring'
         with:
           context: ${{ matrix.service }}
@@ -101,6 +133,15 @@ jobs:
             ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/arete/${{ matrix.service }}:latest
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      # skan gotowego obrazu: podatnosci w systemie bazowym i bibliotekach
+      - name: Trivy - obraz kontenera
+        if: matrix.service != 'monitoring'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/arete/${{ matrix.service }}:${{ env.TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
   bake:
     needs: [changes, images]
@@ -110,13 +151,13 @@ jobs:
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2 # Packer uzywa gcloud do tunelu IAP
-      - uses: hashicorp/setup-packer@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
       - run: packer init infra/packer
       - run: |
           packer build -color=false \
@@ -125,25 +166,24 @@ jobs:
             infra/packer
 
   deploy:
-    needs: [test, bake]
+    needs: [test, security, bake]
     # bake pominiety (brak zmian w uslugach) = wdrazamy tylko zmiany infrastruktury
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      needs.test.result == 'success' &&
+      needs.test.result == 'success' && needs.security.result == 'success' &&
       (needs.bake.result == 'success' || needs.bake.result == 'skipped')
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/terraform
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - uses: hashicorp/setup-terraform@v3
-      # terraform.tfvars (maile IAP, klient OAuth) nie jest w repo - lezy w Secret Managerze
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - run: gcloud secrets versions access latest --secret=arete-tfvars > terraform.tfvars
       - run: terraform init -input=false
       - run: terraform plan -input=false -out=tfplan
@@ -163,15 +203,14 @@ jobs:
 
   cleanup:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
+    if: always() && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
-      # 3 najnowsze obrazy na usluge: biezacy + 2 do szybkiego rollbacku
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - run: |
           for s in api web worker monitoring; do
             gcloud compute images list --project="$PROJECT_ID" --no-standard-images \
