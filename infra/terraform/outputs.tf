@@ -2,6 +2,11 @@ output "url" {
   value = local.app_url
 }
 
+# zawsze dziala (certyfikat sslip.io) - test po wdrozeniu w CI
+output "fallback_url" {
+  value = "https://${local.sslip_domain}"
+}
+
 output "lb_ip" {
   value = google_compute_global_address.lb.address
 }

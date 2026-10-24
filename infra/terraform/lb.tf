@@ -11,7 +11,9 @@ resource "google_compute_global_address" "lb" {
 }
 
 locals {
-  domain = var.domain != "" ? var.domain : "${replace(google_compute_global_address.lb.address, ".", "-")}.sslip.io"
+  # <ip>.sslip.io dziala zawsze (zapas, test w CI); wlasna domena - glowny adres
+  sslip_domain = "${replace(google_compute_global_address.lb.address, ".", "-")}.sslip.io"
+  domain       = var.domain != "" ? var.domain : local.sslip_domain
 
   backends = var.deploy ? {
     web     = module.web[0]
@@ -80,6 +82,27 @@ resource "google_compute_url_map" "https" {
     path_matcher = "arete"
   }
 
+  # www.aarete.pl -> aarete.pl (jeden adres = jedno ciasteczko sesji i jeden Origin)
+  dynamic "host_rule" {
+    for_each = var.domain != "" ? [1] : []
+    content {
+      hosts        = ["www.${var.domain}"]
+      path_matcher = "www"
+    }
+  }
+  dynamic "path_matcher" {
+    for_each = var.domain != "" ? [1] : []
+    content {
+      name = "www"
+      default_url_redirect {
+        host_redirect          = var.domain
+        https_redirect         = true
+        strip_query            = false
+        redirect_response_code = "MOVED_PERMANENTLY_DEFAULT"
+      }
+    }
+  }
+
   path_matcher {
     name            = "arete"
     default_service = google_compute_backend_service.svc["web"].id
@@ -95,12 +118,29 @@ resource "google_compute_url_map" "https" {
   }
 }
 
+# Certyfikaty Google (darmowe, odnawiane same). Dwa osobne: sslip.io zostaje
+# aktywny, gdy certyfikat wlasnej domeny dopiero sie wystawia (do ~60 min po
+# ustawieniu DNS). Wystawienie wymaga, by DNS domeny wskazywal wprost na IP
+# load balancera - w Cloudflare rekordy "DNS only" (szara chmurka).
 resource "google_compute_managed_ssl_certificate" "main" {
   count = var.deploy ? 1 : 0
-  name  = "arete-${substr(md5(local.domain), 0, 8)}"
+  name  = "arete-${substr(md5(local.sslip_domain), 0, 8)}"
 
   managed {
-    domains = [local.domain]
+    domains = [local.sslip_domain]
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "google_compute_managed_ssl_certificate" "custom" {
+  count = var.deploy && var.domain != "" ? 1 : 0
+  name  = "arete-${substr(md5(var.domain), 0, 8)}"
+
+  managed {
+    domains = [var.domain, "www.${var.domain}"]
   }
 
   lifecycle {
@@ -109,10 +149,13 @@ resource "google_compute_managed_ssl_certificate" "main" {
 }
 
 resource "google_compute_target_https_proxy" "main" {
-  count            = var.deploy ? 1 : 0
-  name             = "arete"
-  url_map          = google_compute_url_map.https[0].id
-  ssl_certificates = [google_compute_managed_ssl_certificate.main[0].id]
+  count   = var.deploy ? 1 : 0
+  name    = "arete"
+  url_map = google_compute_url_map.https[0].id
+  ssl_certificates = concat(
+    google_compute_managed_ssl_certificate.custom[*].id,
+    [google_compute_managed_ssl_certificate.main[0].id],
+  )
 }
 
 resource "google_compute_global_forwarding_rule" "https" {
