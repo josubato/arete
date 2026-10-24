@@ -50,6 +50,7 @@ resource "google_project_iam_member" "ci" {
     "roles/servicenetworking.networksAdmin",
     "roles/storage.admin",
     "roles/artifactregistry.writer",
+    "roles/pubsub.admin", # IAM tematu budzetu (wylacznik)
   ])
   project = var.project_id
   role    = each.key
