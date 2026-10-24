@@ -33,7 +33,7 @@ import sys
 import time
 from datetime import date, timedelta
 
-import requests
+from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
 
 try:
@@ -518,7 +518,7 @@ def push_window(days: int, dry_run: bool) -> int:
     czego brakuje; podmienia sesje przesuniete, zmienione w planie albo
     zlagodzone dzis po slabej nocy. Zwraca liczbe bledow.
     """
-    r = requests.get(f"{API_URL}/api/plan/push-manifest", params={"days": days}, timeout=20)
+    r = api.get(f"{API_URL}/api/plan/push-manifest", params={"days": days}, timeout=20)
     r.raise_for_status()
     m = r.json()
     c = m["counts"]
@@ -554,7 +554,7 @@ def push_window(days: int, dry_run: bool) -> int:
                     # usuniety recznie w Garmin Connect - nic straconego
                     print(f"               [uwaga] stary trening nie usuniety: {str(e)[:80]}")
             if i["action"] == "remove":
-                requests.post(f"{API_URL}/api/plan/pushed",
+                api.post(f"{API_URL}/api/plan/pushed",
                               params={"session_id": i["session_id"]}, timeout=15)
                 continue
 
@@ -563,7 +563,7 @@ def push_window(days: int, dry_run: bool) -> int:
             if not wid:
                 raise RuntimeError("Garmin nie zwrocil id treningu")
             client.schedule_workout(wid, spec["date"])
-            requests.post(f"{API_URL}/api/plan/pushed",
+            api.post(f"{API_URL}/api/plan/pushed",
                           params={"session_id": i["session_id"], "garmin_id": str(wid),
                                   "signature": i["signature"]}, timeout=15)
             print(f"               id {wid}, w kalendarzu na {spec['date']}")
@@ -595,7 +595,7 @@ def main():
 
     # --- treningi ulozone w aplikacji ---
     if args.custom:
-        r = requests.get(f"{API_URL}/api/custom-workouts/pending", timeout=15)
+        r = api.get(f"{API_URL}/api/custom-workouts/pending", timeout=15)
         r.raise_for_status()
         pending = r.json()
         if not pending:
@@ -636,7 +636,7 @@ def main():
                         print(f"           przypisano do {when}")
                     except Exception as e:
                         print(f"           [uwaga] nie przypisano daty: {str(e)[:80]}")
-                requests.post(
+                api.post(
                     f"{API_URL}/api/custom-workouts/{cw['id']}/pushed",
                     params={"garmin_id": str(wid) if wid else ""}, timeout=15)
                 ok += 1
@@ -649,7 +649,7 @@ def main():
         return
 
     # plan z Arete
-    r = requests.get(f"{API_URL}/api/plan", timeout=15)
+    r = api.get(f"{API_URL}/api/plan", timeout=15)
     r.raise_for_status()
     plan = r.json()
     if not plan.get("imported"):

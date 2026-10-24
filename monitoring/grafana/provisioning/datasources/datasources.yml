@@ -8,16 +8,17 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
 
-  # dane zdrowotne wprost z bazy Arete, rola tylko do odczytu (tworzy ja API)
+  # dane zdrowotne wprost z bazy Arete, rola tylko do odczytu (tworzy ja API).
+  # Adres i sslmode ze zmiennych: lokalnie db:5432 bez TLS, na GCP Cloud SQL z TLS.
   - name: Arete DB
     uid: arete-db
     type: grafana-postgresql-datasource
     access: proxy
-    url: db:5432
+    url: ${GRAFANA_DB_HOST}
     user: grafana_ro
     jsonData:
       database: arete
-      sslmode: disable
+      sslmode: ${GRAFANA_DB_SSLMODE}
       postgresVersion: 1600
       timescaledb: false
     secureJsonData:

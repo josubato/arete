@@ -21,7 +21,10 @@ export function apiUrl(): string {
   if (fromEnv) return fromEnv;
 
   if (typeof window !== "undefined") {
-    const { protocol, hostname } = window.location;
+    const { protocol, hostname, port, origin } = window.location;
+    // Bez portu w adresie (80/443) strona stoi za load balancerem w chmurze,
+    // ktory kieruje /api/* do API - wtedy ten sam adres co strona.
+    if (!port) return origin;
     return `${protocol}//${hostname}:${API_PORT}`;
   }
 

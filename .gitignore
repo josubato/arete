@@ -30,3 +30,14 @@ out/
 .idea/
 .vscode/
 worker/logs/
+
+# Terraform / Packer
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+packer_cache/

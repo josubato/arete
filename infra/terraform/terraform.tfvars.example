@@ -1,0 +1,12 @@
+# Skopiuj do terraform.tfvars (jest w .gitignore) i uzupelnij.
+# CI bierze ten sam plik z Secret Managera: infra/scripts/push-tfvars.sh
+project_id = "kuba-2026"
+
+# domain = "arete.example.com"   # pusta = <ip>.sslip.io
+
+iap_members = [
+  "user:TWOJ_MAIL@gmail.com",
+]
+
+iap_oauth_client_id     = "XXXX.apps.googleusercontent.com"
+iap_oauth_client_secret = "GOCSPX-..."

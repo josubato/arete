@@ -19,6 +19,7 @@ services:
   api:
     build: ./api
     container_name: arete-api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://arete:arete_dev_password@db:5432/arete
@@ -100,6 +101,8 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/arete-system.json
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro_dev_password}
+      GRAFANA_DB_HOST: db:5432
+      GRAFANA_DB_SSLMODE: disable
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro

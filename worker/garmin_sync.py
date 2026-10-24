@@ -18,7 +18,7 @@ import sys
 import time
 from datetime import date, timedelta
 
-import requests
+from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
 
 try:
@@ -148,7 +148,7 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
             if v:
                 payload[dst] = int(v)
 
-    r = requests.post(f"{API_URL}/api/metrics", json=payload, timeout=15)
+    r = api.post(f"{API_URL}/api/metrics", json=payload, timeout=15)
     r.raise_for_status()
     print(f"  zapisano: {sorted(k for k in payload if k != 'date')}")
 
@@ -166,7 +166,7 @@ def build_day_list() -> list[date]:
     today = date.today()
 
     if "--missing" in args:
-        r = requests.get(f"{API_URL}/api/sync/gaps", timeout=20)
+        r = api.get(f"{API_URL}/api/sync/gaps", timeout=20)
         r.raise_for_status()
         gaps = r.json()
         print(f"Luki w bazie ({gaps['from']} -> {gaps['to']}): {gaps['count']} dni")

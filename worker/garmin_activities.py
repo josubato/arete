@@ -17,7 +17,7 @@ import sys
 import time
 from datetime import date, timedelta
 
-import requests
+from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
 
 try:
@@ -202,7 +202,7 @@ def main():
             time.sleep(1.0)
 
         try:
-            r = requests.post(f"{API_URL}/api/workouts", json=payload, timeout=20)
+            r = api.post(f"{API_URL}/api/workouts", json=payload, timeout=20)
             r.raise_for_status()
             saved += 1
             by_type[payload["type"]] = by_type.get(payload["type"], 0) + 1

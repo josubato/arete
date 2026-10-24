@@ -1,0 +1,10 @@
+services:
+  worker:
+    image: ${IMAGE}
+    env_file:
+      - path: /run/arete/env
+        format: raw
+    volumes:
+      - /data/garth:/root/.garth
+      - /data/logs:/code/logs
+    restart: unless-stopped

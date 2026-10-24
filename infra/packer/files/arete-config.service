@@ -1,0 +1,15 @@
+[Unit]
+Description=Arete - konfiguracja maszyny (sekrety, dysk danych)
+After=network-online.target google-guest-agent.service docker.service
+Wants=network-online.target
+Before=arete.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/arete-config
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

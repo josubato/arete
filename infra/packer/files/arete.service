@@ -1,0 +1,15 @@
+[Unit]
+Description=Arete - kontenery uslugi
+Requires=docker.service arete-config.service
+After=docker.service arete-config.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/arete
+ExecStart=/usr/bin/docker compose -f /opt/arete/compose.yml up --no-build --pull never --remove-orphans
+ExecStop=/usr/bin/docker compose -f /opt/arete/compose.yml down
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

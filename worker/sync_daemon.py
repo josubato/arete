@@ -35,7 +35,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 
-import requests
+from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,7 +75,7 @@ def push_log(force: bool = False) -> None:
     _pending_log.clear()
     _last_push = time.time()
     try:
-        requests.post(f"{API_URL}/api/sync/log", json={"lines": chunk}, timeout=10)
+        api.post(f"{API_URL}/api/sync/log", json={"lines": chunk}, timeout=10)
     except Exception:
         pass   # log w pliku i na stdout zostaje, strona po prostu go nie zobaczy
 
@@ -83,7 +83,7 @@ def push_log(force: bool = False) -> None:
 def report(**kwargs) -> None:
     """Zglasza stan do API. Blad zgloszenia nie moze przerwac synchronizacji."""
     try:
-        requests.post(f"{API_URL}/api/sync/report", params=kwargs, timeout=10)
+        api.post(f"{API_URL}/api/sync/report", params=kwargs, timeout=10)
     except Exception as e:
         print(f"nie udalo sie zglosic stanu: {str(e)[:80]}", flush=True)
 
@@ -130,7 +130,7 @@ def missing_days(start: date, end: date, include_partial: bool = True) -> list[d
     bez zadnych metryk). Zawsze tez dni pobrane przed swoim koncem ("stale" -
     np. rano, z niepelnymi krokami i kaloriami) i dzisiejszy, bo dopiero sie zapelnia.
     """
-    r = requests.get(f"{API_URL}/api/sync/coverage",
+    r = api.get(f"{API_URL}/api/sync/coverage",
                      params={"date_from": start.isoformat(), "date_to": end.isoformat()},
                      timeout=20)
     r.raise_for_status()
@@ -198,7 +198,7 @@ def sync_once(start: date, end: date, only_missing: bool = False,
 
     # dopasowanie wykonanych treningow do planu
     try:
-        requests.post(f"{API_URL}/api/plan/sync", timeout=30)
+        api.post(f"{API_URL}/api/plan/sync", timeout=30)
     except Exception as e:
         log(f"dopasowanie planu nieudane: {str(e)[:80]}")
 
@@ -240,7 +240,7 @@ def push_once(days: int) -> None:
 def ui_status() -> dict:
     """Stan z API: zgloszenia z przegladarki (synchronizacja, wysylka planu)."""
     try:
-        return requests.get(f"{API_URL}/api/sync/status", timeout=10).json()
+        return api.get(f"{API_URL}/api/sync/status", timeout=10).json()
     except Exception:
         return {}
 
@@ -250,7 +250,7 @@ def wait_for_api(max_wait_s: int = 300) -> bool:
     waited = 0
     while waited < max_wait_s:
         try:
-            requests.get(f"{API_URL}/api/health", timeout=5)
+            api.get(f"{API_URL}/api/health", timeout=5)
             return True
         except Exception:
             time.sleep(10)

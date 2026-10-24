@@ -1,0 +1,40 @@
+# Wersje jak w lokalnym docker-compose.yml
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=6GB
+    volumes:
+      - /run/arete/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /opt/arete/monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - /data/prometheus:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"   # UI tylko tunelem: gcloud compute ssh ... -- -L 9090:localhost:9090
+    restart: unless-stopped
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    env_file:
+      - path: /run/arete/env
+        format: raw
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    env_file:
+      - path: /run/arete/env
+        format: raw
+    environment:
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/arete-system.json
+    volumes:
+      - /opt/arete/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - /opt/arete/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - /data/grafana:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
