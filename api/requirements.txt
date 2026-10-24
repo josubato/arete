@@ -6,7 +6,7 @@ psycopg[binary]==3.2.*
 pydantic==2.*
 pydantic-settings==2.*
 python-dateutil==2.9.*
-tzdata>=2024.1
+tzdata>=2026.5
 prometheus-fastapi-instrumentator==8.*   # GET /metrics dla Prometheusa
 alembic==1.*                 # migracje schematu (app/migrations)
 argon2-cffi==25.*            # skroty hasel Argon2id
