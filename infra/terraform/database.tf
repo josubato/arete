@@ -34,6 +34,8 @@ resource "google_sql_database_instance" "main" {
     backup_configuration {
       enabled    = true
       start_time = "02:00" # UTC
+      # kopie w tym samym regionie (domyslnie multiregion UE) - dane zdrowotne nie opuszczaja PL
+      location = var.region
       backup_retention_settings {
         retained_backups = 7
       }

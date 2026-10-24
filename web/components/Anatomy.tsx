@@ -23,15 +23,15 @@ export type MuscleLoad = Record<string, number>;
 
 // -- kolory ---------------------------------------------------------------
 
-const IDLE = "#2C3240";    // partia niezaangażowana (rozjaśnione z #252A34,
-                           // żeby odcinała się od wypełnienia ciała)
-const BODY = "#1A1E27";    // wypełnienie sylwetki (ciemniejsze od IDLE)
-const OUTLINE = "#4E5566"; // kontur ciała
-const SEP = "#14171E";     // linie separujące mięśnie = kolor tła panelu
+const IDLE = "#D9D3C4";    // partia niezaangażowana (ciemniejsza od wypełnienia,
+                           // żeby odcinała się od sylwetki)
+const BODY = "#ECE8DE";    // wypełnienie sylwetki
+const OUTLINE = "#9A958A"; // kontur ciała
+const SEP = "#FBFAF6";     // linie separujące mięśnie = kolor tła panelu
 
 function tone(v: number | undefined): string {
   if (!v || v < 0.15) return IDLE;
-  if (v < 0.55) return C.laurel;
+  if (v < 0.55) return C.accent;
   return C.halt;
 }
 
@@ -516,7 +516,7 @@ export function AnatomyLegend() {
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs justify-center"
          style={{ color: C.muted }}>
       {item(C.halt, "główne")}
-      {item(C.laurel, "pomocnicze")}
+      {item(C.accent, "pomocnicze")}
       {item(IDLE, "niezaangażowane")}
     </div>
   );

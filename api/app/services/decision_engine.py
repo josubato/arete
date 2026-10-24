@@ -12,6 +12,7 @@ from statistics import mean
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..db import by_date
 from ..models import DailyMetrics, ShiftSchedule, ShiftType, Workout, WorkoutType
 
 
@@ -172,7 +173,7 @@ def decide(d: DecisionInput) -> Decision:
 def build_input(db: Session, today: date, remaining: list[str]) -> DecisionInput:
     week_ago = today - timedelta(days=7)
 
-    metrics_today = db.get(DailyMetrics, today)
+    metrics_today = by_date(db, DailyMetrics, today)
     history = db.execute(
         select(DailyMetrics).where(DailyMetrics.date >= week_ago, DailyMetrics.date < today)
     ).scalars().all()
@@ -181,7 +182,7 @@ def build_input(db: Session, today: date, remaining: list[str]) -> DecisionInput
     rhrs = [m.rhr for m in history if m.rhr]
 
     yesterday = today - timedelta(days=1)
-    shift_yesterday = db.get(ShiftSchedule, yesterday)
+    shift_yesterday = by_date(db, ShiftSchedule, yesterday)
 
     return DecisionInput(
         today=today,

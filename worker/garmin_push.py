@@ -35,6 +35,7 @@ from datetime import date, timedelta
 
 from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
+from garmin_auth import get_client   # tokeny konta z GARMINTOKENS
 
 try:
     from garminconnect import Garmin
@@ -46,7 +47,6 @@ from garmin_api import describe  # warstwa zgodnosci, uzywana przez inne skrypty
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 API_URL = os.getenv("ARETE_API_URL", "http://localhost:8000")
-TOKEN_DIR = os.path.expanduser("~/.garth")
 
 # Strefy robocze planu Feniks (Karvonen: HRmax 196, HRrest 47).
 # Z2 136-151 - gorna granica jako limit biegu spokojnego.
@@ -124,17 +124,6 @@ EXERCISE_MAP = {
     "bird dog":       ("CORE", "BIRD_DOG"),
     "single-leg balance": ("BALANCE", "SINGLE_LEG_BALANCE"),
 }
-
-
-def get_client() -> Garmin:
-    client = Garmin(os.getenv("GARMIN_EMAIL"), os.getenv("GARMIN_PASSWORD"))
-    try:
-        client.login(TOKEN_DIR)
-    except Exception:
-        client.login()
-        if hasattr(client, "garth"):
-            client.garth.dump(TOKEN_DIR)
-    return client
 
 
 # ---------- budowanie struktury treningu ----------

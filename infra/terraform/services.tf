@@ -29,10 +29,26 @@ module "api" {
   health_path     = "/api/health"
   max_size        = 2
 
-  env = local.common_env
+  env = merge(local.common_env, {
+    PUBLIC_URL    = local.app_url
+    COOKIE_SECURE = "true"
+    # X-Forwarded-For od load balancera: "<klient>, <LB>"
+    TRUSTED_PROXY_HOPS = "2"
+    # worker przedstawia sie tokenem Google swojego konta serwisowego
+    SERVICE_AUDIENCE = var.iap_oauth_client_id
+    SERVICE_ACCOUNTS = google_service_account.svc["worker"].email
+    SMTP_HOST        = var.smtp.host
+    SMTP_PORT        = tostring(var.smtp.port)
+    SMTP_USER        = var.smtp.user
+    SMTP_TLS         = var.smtp.tls
+    MAIL_FROM        = var.smtp.from
+  })
   secrets = {
     DATABASE_URL        = google_secret_manager_secret.s["database-url"].secret_id
     GRAFANA_DB_PASSWORD = google_secret_manager_secret.s["grafana-db-password"].secret_id
+    APP_DB_PASSWORD     = google_secret_manager_secret.s["app-db-password"].secret_id
+    DATA_KEY            = google_secret_manager_secret.s["data-key"].secret_id
+    SMTP_PASSWORD       = google_secret_manager_secret.s["smtp-password"].secret_id
   }
 
   depends_on = [google_secret_manager_secret_iam_member.readers]
@@ -73,13 +89,13 @@ module "worker" {
   data_disk_gb    = 10
 
   env = merge(local.common_env, {
-    ARETE_API_URL      = local.app_url
-    ARETE_IAP_AUDIENCE = var.iap_oauth_client_id
-    ARETE_LOG_DIR      = "/code/logs"
+    ARETE_API_URL          = local.app_url
+    ARETE_SERVICE_AUDIENCE = var.iap_oauth_client_id
+    # dopoki API stoi za IAP, token idzie tez w Proxy-Authorization
+    ARETE_BEHIND_IAP = var.public_app ? "" : "1"
+    ARETE_LOG_DIR    = "/code/logs"
   })
   secrets = {
-    GARMIN_EMAIL            = google_secret_manager_secret.s["garmin-email"].secret_id
-    GARMIN_PASSWORD         = google_secret_manager_secret.s["garmin-password"].secret_id
     GARMIN_PERSONAL_API_KEY = google_secret_manager_secret.s["garmin-personal-api-key"].secret_id
   }
 

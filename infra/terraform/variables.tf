@@ -72,3 +72,32 @@ variable "sql_tier" {
   type        = string
   default     = "db-f1-micro"
 }
+
+variable "public_app" {
+  description = <<-EOT
+    true = strona i API bez Identity-Aware Proxy, dla kazdego z internetu
+    (logowanie kontami Arete). Grafana zostaje za IAP zawsze. Wlaczamy, gdy
+    dziala domena i poczta (linki potwierdzajace), czyli na koncu.
+  EOT
+  type        = bool
+  default     = false
+}
+
+# poczta wychodzaca (potwierdzenie maila, reset hasla); haslo SMTP w sekrecie
+# arete-smtp-password (infra/scripts/push-secrets.sh). Domyslnie Resend.
+variable "smtp" {
+  type = object({
+    host = string
+    port = number
+    user = string
+    tls  = string # none | starttls | ssl
+    from = string
+  })
+  default = {
+    host = "smtp.resend.com"
+    port = 465
+    user = "resend"
+    tls  = "ssl"
+    from = "Arete <no-reply@aarete.pl>"
+  }
+}

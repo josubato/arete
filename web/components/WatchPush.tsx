@@ -21,7 +21,7 @@ type Status = { running: boolean; push_requested: boolean; push_requested_at: st
 
 const ACTION: Record<Item["action"], { label: string; color: string }> = {
   ok: { label: "na zegarku", color: C.go },
-  send: { label: "do wysłania", color: C.laurel },
+  send: { label: "do wysłania", color: C.accent },
   update: { label: "do aktualizacji", color: C.sky },
   remove: { label: "do usunięcia", color: C.halt },
   rest: { label: "regeneracja", color: C.muted },
@@ -93,7 +93,7 @@ export function WatchPush({ days = 7 }: { days?: number }) {
         </>
       }>
       {!m.today_data && (
-        <p className="text-xs mb-3" style={{ color: C.laurel }}>
+        <p className="text-xs mb-3" style={{ color: C.accent }}>
           Brak dzisiejszych danych o śnie — zsynchronizuj dane, żeby dzisiejsza sesja
           została oceniona po nocy.
         </p>
@@ -128,7 +128,7 @@ export function WatchPush({ days = 7 }: { days?: number }) {
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={request} disabled={active || pending === 0}
           className="px-4 py-2 rounded text-sm font-medium disabled:opacity-40"
-          style={{ background: C.laurel, color: C.ink }}>
+          style={{ background: C.accent, color: C.paper }}>
           {active ? "Wysyłam…" : "Wyślij na zegarek"}
         </button>
         <span className="text-xs text-muted">

@@ -8,3 +8,9 @@ pydantic-settings==2.*
 python-dateutil==2.9.*
 tzdata>=2024.1
 prometheus-fastapi-instrumentator==8.*   # GET /metrics dla Prometheusa
+alembic==1.*                 # migracje schematu (app/migrations)
+argon2-cffi==25.*            # skroty hasel Argon2id
+cryptography>=50.0.2         # AES-256-GCM i HKDF (app/crypto.py)
+email-validator==2.*         # walidacja adresow (pydantic EmailStr)
+google-auth==2.*             # weryfikacja tokenu tozsamosci workera
+requests>=2.34               # Have I Been Pwned, klucze Google

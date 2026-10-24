@@ -1,84 +1,36 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 export const C = {
-  laurel: "#C8A45D",
-  go: "#5DB88A",
-  halt: "#C25B4E",
-  sky: "#6C9BC0",
-  line: "#232833",
-  muted: "#8B909C",
-  ivory: "#EDEAE2",
-  panel: "#14171E",
-  ink: "#0C0E12",
+  accent: "#C2410C",
+  go: "#1F6B3A",
+  halt: "#B3261E",
+  sky: "#2457C5",
+  line: "#CFC9BA",
+  track: "#E2DDD0",
+  muted: "#55585F",
+  ink: "#15171C",
+  card: "#FBFAF6",
+  paper: "#F2EFE7",
+  neutral: "#9A958A",
 };
 
 /* ---------- okienko wykresu (Recharts Tooltip) ----------
    Wspolny styl dla wszystkich wykresow. Tekst wpisow w kolorze naglowkow:
    domyslnie Recharts barwi go kolorem serii, a slupki z kolorami ustawianymi
    pojedynczo (<Cell>) serii koloru nie maja - tekst wychodzil czarny na
-   ciemnym tle. Podswietlenie pod kursorem stonowane do ciemnego motywu.      */
+   jasnym tle. Okienko jak metka: ramka w kolorze druku, cyfry monospace.    */
 
 export const chartTooltip = {
-  contentStyle: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8,
-                  fontSize: 12, color: C.ivory },
-  labelStyle: { color: C.ivory, fontWeight: 600, marginBottom: 2 },
-  itemStyle: { color: C.ivory },
-  cursor: { fill: "rgba(237, 234, 226, 0.06)", stroke: C.muted, strokeOpacity: 0.4 },
+  contentStyle: { background: C.card, border: `2px solid ${C.ink}`, borderRadius: 2,
+                  fontSize: 12, color: C.ink, fontFamily: "var(--font-mono)" },
+  labelStyle: { color: C.ink, fontWeight: 600, marginBottom: 2 },
+  itemStyle: { color: C.ink },
+  cursor: { fill: "rgba(21, 23, 28, 0.05)", stroke: C.muted, strokeOpacity: 0.4 },
 };
 
-/* ---------- nawigacja ---------- */
-
-const LINKS = [
-  { href: "/", label: "Dziś" },
-  { href: "/plan", label: "Plan" },
-  { href: "/trening", label: "Kreator" },
-  { href: "/metryki", label: "Metryki" },
-  { href: "/sen", label: "Sen" },
-  { href: "/pomiary", label: "Pomiary" },
-  { href: "/kalendarz", label: "Kalendarz" },
-  { href: "/slownik", label: "Słownik" },
-];
-
-export function Nav() {
-  const path = usePathname();
-  const today = new Date().toLocaleDateString("pl-PL", {
-    weekday: "long", day: "numeric", month: "long",
-  });
-
-  return (
-    <div className="sticky top-0 z-40 bg-ink/85 backdrop-blur-md border-b border-line">
-      <div className="max-w-5xl mx-auto px-5 h-14 flex items-center justify-between gap-4">
-        <Link href="/" className="font-display text-lg tracking-wide shrink-0">
-          Arete<span style={{ color: C.laurel }}>.</span>
-        </Link>
-
-        <nav className="flex items-center gap-1 overflow-x-auto">
-          {LINKS.map((l) => {
-            const active = path === l.href;
-            return (
-              <Link key={l.href} href={l.href}
-                className={`relative px-3 py-1.5 text-sm rounded-md whitespace-nowrap transition-colors ${
-                  active ? "text-ivory bg-panel" : "text-muted hover:text-ivory"
-                }`}>
-                {l.label}
-                {active && (
-                  <span className="absolute left-3 right-3 -bottom-[9px] h-px"
-                        style={{ background: C.laurel }} />
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <span className="text-muted text-xs hidden sm:block shrink-0">{today}</span>
-      </div>
-    </div>
-  );
-}
+/* ---------- nawigacja: components/Nav.tsx ---------- */
 
 /* ---------- podpowiedz przy naglowku ---------- */
 
@@ -95,18 +47,18 @@ export function HelpTip({ title, children }: { title: string; children: React.Re
         onClick={() => setOpen((v) => !v)}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
-        className="w-6 h-6 rounded-full border border-line text-muted text-xs
+        className="w-6 h-6 rounded-full border-2 border-ink text-ink text-xs font-semibold
                    flex items-center justify-center transition-colors
-                   hover:border-laurel hover:text-laurel
-                   focus:outline-none focus-visible:ring-2 focus-visible:ring-laurel">
+                   hover:border-accent hover:text-accent
+                   focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
         ?
       </button>
 
       {open && (
         <div role="tooltip"
              className="absolute right-0 top-8 w-[min(22rem,80vw)] z-50 pop-in
-                        bg-panel border border-line rounded-lg p-4 shadow-xl shadow-black/60">
-          <p className="font-display text-base mb-2">{title}</p>
+                        bg-card border-2 border-ink p-4 shadow-[6px_6px_0_#15171C]">
+          <p className="font-display text-xl mb-2">{title}</p>
           <div className="text-sm text-muted leading-relaxed space-y-2">{children}</div>
         </div>
       )}
@@ -127,9 +79,9 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`bg-panel border border-line rounded-lg p-5 mb-5 ${className}`}>
+    <section className={`reveal-panel border-t-2 border-ink pt-5 pb-8 mb-4 ${className}`}>
       <div className="flex items-start justify-between gap-3 mb-1">
-        <h2 className="font-display text-xl">{title}</h2>
+        <h2 className="font-display text-2xl">{title}</h2>
         {help && <HelpTip title={helpTitle ?? title}>{help}</HelpTip>}
       </div>
       {subtitle && <p className="text-muted text-sm mb-4 max-w-2xl">{subtitle}</p>}
@@ -147,10 +99,10 @@ export function Tile({
   hint?: string; tone?: string; delay?: number;
 }) {
   return (
-    <div className="tile bg-panel border border-line rounded-lg p-4"
+    <div className="tile border-t-2 border-ink pt-3 pb-1"
          style={{ animationDelay: `${delay}ms` }}>
-      <p className="text-muted text-xs mb-1.5">{label}</p>
-      <p className="text-2xl font-display" style={{ color: tone ?? C.ivory }}>
+      <p className="label mb-1.5">{label}</p>
+      <p className="text-4xl font-display leading-none" style={{ color: tone ?? C.ink }}>
         {value}
         {unit && <span className="text-muted text-sm ml-1">{unit}</span>}
       </p>
@@ -161,12 +113,11 @@ export function Tile({
 
 /* ---------- stopka ---------- */
 
-export function Footer({ version = "0.2" }: { version?: string }) {
+export function Footer({ version = "0.3" }: { version?: string }) {
   return (
     <footer className="mt-14 mb-6 text-center">
-      <span className="font-display text-sm text-muted">
-        Arete<span style={{ color: C.laurel }}>.</span>
-        <span className="ml-2 text-xs">v{version}</span>
+      <span className="label">
+        Arete<span style={{ color: C.accent }}>.</span> v{version}
       </span>
     </footer>
   );

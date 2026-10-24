@@ -1,33 +1,46 @@
 /*
-  Adres API wyznaczany w przegladarce, nie na etapie budowania.
+  Komunikacja z API.
 
-  Zmienne NEXT_PUBLIC_* sa wkompilowywane podczas `npm run build`, wiec
-  ustawienie ich w sekcji `environment` docker-compose nic nie daje dla kodu
-  klienta - do paczki trafialby wtedy fallback localhost. Przy wejsciu
-  z telefonu "localhost" oznacza sam telefon i zapytania nie maja dokad trafic.
+  Strona i API sa pod jednym adresem: w chmurze load balancer kieruje /api/*
+  do API, lokalnie robi to Next.js (rewrites w next.config.mjs). Dzieki temu
+  ciasteczko sesji (HttpOnly) idzie samo, a przegladarka nie potrzebuje CORS.
 
-  Dlatego adres bierzemy z hosta, pod ktorym otwarto strone: wejscie na
-  localhost:3000 kieruje do localhost:8000, a wejscie na 192.168.1.15:3000
-  do 192.168.1.15:8000. Zmiana adresu w sieci nie wymaga przebudowy.
-
-  NEXT_PUBLIC_API_URL nadal ma pierwszenstwo, jesli ktos ustawi go jako
-  argument budowania - przydatne, gdy API stoi pod inna domena.
+  NEXT_PUBLIC_API_URL nadal ma pierwszenstwo, jesli ktos ustawi go przy
+  budowaniu - przydatne, gdy API stoi pod inna domena.
 */
 
-const API_PORT = "8000";
-
 export function apiUrl(): string {
-  const fromEnv = process.env.NEXT_PUBLIC_API_URL;
-  if (fromEnv) return fromEnv;
+  return process.env.NEXT_PUBLIC_API_URL ?? "";
+}
 
-  if (typeof window !== "undefined") {
-    const { protocol, hostname, port, origin } = window.location;
-    // Bez portu w adresie (80/443) strona stoi za load balancerem w chmurze,
-    // ktory kieruje /api/* do API - wtedy ten sam adres co strona.
-    if (!port) return origin;
-    return `${protocol}//${hostname}:${API_PORT}`;
+export class ApiError extends Error {
+  constructor(public status: number, public detail: unknown) {
+    super(typeof detail === "string" ? detail : (detail as { message?: string })?.message ?? `HTTP ${status}`);
   }
+  /** lista problemow z hasla albo pojedynczy komunikat */
+  get problems(): string[] {
+    const d = this.detail as { problems?: string[] } | undefined;
+    return d?.problems ?? [this.message];
+  }
+  get code(): string | undefined {
+    return (this.detail as { code?: string })?.code;
+  }
+}
 
-  // render po stronie serwera - wartosc i tak nie jest wtedy uzywana
-  return `http://localhost:${API_PORT}`;
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, headers, ...rest } = init;
+  const r = await fetch(`${apiUrl()}${path}`, {
+    credentials: "same-origin",
+    ...rest,
+    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  if (r.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth/")) {
+    const next = window.location.pathname + window.location.search;
+    window.location.href = `/logowanie?next=${encodeURIComponent(next)}`;
+  }
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new ApiError(r.status, data?.detail ?? data);
+  return data as T;
 }

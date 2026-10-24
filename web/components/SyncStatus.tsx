@@ -58,7 +58,7 @@ function ago(min: number | null): string {
 }
 
 const CELL: Record<Day["metrics"], string> = {
-  full: C.go, partial: C.laurel, stale: C.sky, none: C.line,
+  full: C.go, partial: C.accent, stale: C.sky, none: C.line,
 };
 const CELL_PL: Record<Day["metrics"], string> = {
   full: "pełne metryki", partial: "niepełne metryki",
@@ -167,7 +167,7 @@ export function SyncStatus() {
 
   const stale = s.age_minutes !== null && s.age_minutes > 60 * 20;
   const failed = s.last_status === "failed";
-  const dot = active ? C.laurel : failed ? C.halt : stale ? C.laurel : C.go;
+  const dot = active ? C.accent : failed ? C.halt : stale ? C.accent : C.go;
 
   // zgloszenie wisi, a demon go nie podjal - prawie na pewno nie dziala
   const waitingMin = s.requested && !s.running && s.requested_at
@@ -179,7 +179,7 @@ export function SyncStatus() {
   const toFetch = onlyMissing ? inRange.filter((d) => d.metrics !== "full").length : rangeDays;
 
   return (
-    <div className="mb-6 bg-panel border border-line rounded-lg">
+    <div className="mb-6 bg-card border border-line rounded-lg">
       <div className="flex items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${active ? "animate-pulse" : ""}`}
@@ -189,7 +189,7 @@ export function SyncStatus() {
               ? <>Synchronizacja w toku{s.run_from && ` (${short(s.run_from)}–${short(s.run_to ?? s.run_from)})`}…</>
               : s.requested
                 ? demonSilent ? "Zgłoszenie czeka — demon synchronizacji nie odpowiada" : "Czeka na demona synchronizacji…"
-                : <>Dane zaktualizowane <span className="text-ivory">{ago(s.age_minutes)}</span></>}
+                : <>Dane zaktualizowane <span className="text-ink">{ago(s.age_minutes)}</span></>}
           </span>
           {failed && !active && s.last_message && (
             <span className="text-xs truncate hidden sm:inline" style={{ color: C.halt }}>
@@ -203,18 +203,18 @@ export function SyncStatus() {
             <button onClick={fillGaps} disabled={active}
               title={`Dni bez danych albo pobrane przed końcem dnia: ${gaps.days.slice(0, 8).join(", ")}${gaps.count > 8 ? "…" : ""}`}
               className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40"
-              style={{ borderColor: C.laurel, color: C.laurel }}>
+              style={{ borderColor: C.accent, color: C.accent }}>
               Uzupełnij luki ({gaps.count})
             </button>
           )}
           <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
-            className="text-xs px-3 py-1 rounded border transition-colors hover:text-ivory"
-            style={{ borderColor: open ? C.laurel : C.line, color: open ? C.laurel : C.muted }}>
+            className="text-xs px-3 py-1 rounded border transition-colors hover:text-ink"
+            style={{ borderColor: open ? C.accent : C.line, color: open ? C.accent : C.muted }}>
             {open ? "Zwiń" : "Zakres i log"}
           </button>
           <button onClick={() => request()} disabled={active}
-            className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40 hover:text-ivory"
-            style={{ borderColor: C.line, color: active ? C.laurel : C.muted }}>
+            className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40 hover:text-ink"
+            style={{ borderColor: C.line, color: active ? C.accent : C.muted }}>
             {active ? "…" : "Odśwież"}
           </button>
         </div>
@@ -223,8 +223,8 @@ export function SyncStatus() {
       {demonSilent && (
         <p className="px-4 pb-3 text-xs" style={{ color: C.halt }}>
           Zgłoszenie z {new Date(s.requested_at!).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })} nie
-          zostało podjęte. Sprawdź, czy działa kontener: <code className="text-ivory">docker compose ps worker</code>,
-          logi: <code className="text-ivory">docker compose logs -f worker</code>.
+          zostało podjęte. Sprawdź, czy działa kontener: <code className="text-ink">docker compose ps worker</code>,
+          logi: <code className="text-ink">docker compose logs -f worker</code>.
         </p>
       )}
 
@@ -237,7 +237,7 @@ export function SyncStatus() {
               {cov && (
                 <p className="text-xs text-muted">
                   <span style={{ color: C.go }}>{cov.summary.full} pełnych</span>
-                  {" · "}<span style={{ color: C.laurel }}>{cov.summary.partial} niepełnych</span>
+                  {" · "}<span style={{ color: C.accent }}>{cov.summary.partial} niepełnych</span>
                   {cov.summary.stale > 0 && <>
                     {" · "}<span style={{ color: C.sky }}>{cov.summary.stale} do odświeżenia</span></>}
                   {" · "}{cov.summary.none} pustych
@@ -259,10 +259,10 @@ export function SyncStatus() {
                       }}
                       className="w-3.5 h-3.5 rounded-[3px] relative"
                       style={{ background: CELL[d.metrics],
-                               outline: sel ? `1.5px solid ${C.ivory}` : "none", outlineOffset: 1 }}>
+                               outline: sel ? `1.5px solid ${C.ink}` : "none", outlineOffset: 1 }}>
                       {d.activities > 0 && (
                         <span className="absolute inset-0 m-auto w-1 h-1 rounded-full"
-                              style={{ background: C.ink }} />
+                              style={{ background: C.paper }} />
                       )}
                     </button>
                   );
@@ -282,24 +282,24 @@ export function SyncStatus() {
             <label className="text-xs text-muted">Od
               <input type="date" value={from} max={to}
                      onChange={(e) => setFrom(e.target.value)}
-                     className="block mt-1 bg-ink border border-line rounded px-2 py-1.5 text-sm text-ivory focus:outline-none focus:border-laurel" />
+                     className="block mt-1 bg-paper border border-line rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-accent" />
             </label>
             <label className="text-xs text-muted">Do
               <input type="date" value={to} min={from} max={isoLocal(new Date())}
                      onChange={(e) => setTo(e.target.value)}
-                     className="block mt-1 bg-ink border border-line rounded px-2 py-1.5 text-sm text-ivory focus:outline-none focus:border-laurel" />
+                     className="block mt-1 bg-paper border border-line rounded px-2 py-1.5 text-sm text-ink focus:outline-none focus:border-accent" />
             </label>
             <div className="flex gap-1">
               {[7, 30, 90].map((n) => (
                 <button key={n} onClick={() => { setFrom(daysAgo(n - 1)); setTo(isoLocal(new Date())); }}
-                  className="text-xs px-2 py-1.5 rounded border border-line text-muted hover:text-ivory">
+                  className="text-xs px-2 py-1.5 rounded border border-line text-muted hover:text-ink">
                   {n} dni
                 </button>
               ))}
             </div>
             <label className="flex items-center gap-2 text-sm pb-1.5 cursor-pointer">
               <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)}
-                     className="accent-[#C8A45D]" />
+                     className="accent-[#C2410C]" />
               tylko brakujące i niepełne dni
             </label>
           </div>
@@ -308,12 +308,12 @@ export function SyncStatus() {
             <button disabled={active || toFetch === 0 && onlyMissing && !!cov}
               onClick={() => request({ from, to, onlyMissing })}
               className="px-4 py-2 rounded text-sm font-medium disabled:opacity-40"
-              style={{ background: C.laurel, color: C.ink }}>
+              style={{ background: C.accent, color: C.paper }}>
               Pobierz z Garmina
             </button>
             <span className="text-xs text-muted">
               {rangeDays} dni w zakresie
-              {onlyMissing && cov && <> · metryki do pobrania: <b className="text-ivory">{toFetch}</b></>}
+              {onlyMissing && cov && <> · metryki do pobrania: <b className="text-ink">{toFetch}</b></>}
               {" · "}ok. {Math.max(1, Math.round((onlyMissing && cov ? toFetch : rangeDays) * 4 / 60))} min
             </span>
             {err && <span className="text-xs" style={{ color: C.halt }}>{err}</span>}
@@ -322,12 +322,12 @@ export function SyncStatus() {
           {/* log */}
           <div>
             <button onClick={() => setShowLog((v) => !v)}
-              className="text-xs text-muted hover:text-ivory">
+              className="text-xs text-muted hover:text-ink">
               {showLog ? "▾ Ukryj log" : "▸ Pokaż log"} {s.running ? "(na żywo)" : "ostatniej synchronizacji"}
             </button>
             {showLog && (
               <pre ref={logRef}
-                className="mt-2 max-h-72 overflow-auto bg-ink border border-line rounded p-3 text-[11px] leading-relaxed text-muted whitespace-pre-wrap">
+                className="mt-2 max-h-72 overflow-auto bg-paper border border-line rounded p-3 text-[11px] leading-relaxed text-muted whitespace-pre-wrap">
                 {logText || "Brak logu — synchronizacja jeszcze się nie odbyła albo demon nie działa."}
               </pre>
             )}

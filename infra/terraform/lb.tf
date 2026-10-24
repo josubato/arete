@@ -1,5 +1,6 @@
 # Globalny HTTPS load balancer (odpowiednik ALB) z Identity-Aware Proxy:
 # kazde zapytanie musi przyjsc od zalogowanego konta Google z listy iap_members.
+# Z public_app = true IAP zostaje tylko przed Grafana.
 #   /            -> web
 #   /api/*       -> api
 #   /grafana/*   -> monitoring
@@ -34,8 +35,9 @@ resource "google_compute_backend_service" "svc" {
     capacity_scaler = 1.0
   }
 
+  # public_app: strona i API otwarte (konta Arete), Grafana zawsze za IAP
   iap {
-    enabled              = true
+    enabled              = !(var.public_app && contains(["web", "api"], each.key))
     oauth2_client_id     = var.iap_oauth_client_id != "" ? var.iap_oauth_client_id : null
     oauth2_client_secret = var.iap_oauth_client_id != "" ? var.iap_oauth_client_secret : null
   }

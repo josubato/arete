@@ -2,22 +2,26 @@
 """
 Arete - demon synchronizacji z Garmin Connect.
 
-Dziala w tle tam, gdzie sa dane logowania do Garmina (kontener `worker`
-w docker compose albo usluga systemd). Robi dwie rzeczy:
+Jedyny proces, ktory rozmawia z Garminem (kontener `worker`). Obsluguje
+wszystkie konta z podpietym Garminem, po kolei:
 
-  1. Synchronizuje dane wedlug harmonogramu (domyslnie o 7:30 i 21:00)
+  1. Synchronizuje dane wedlug harmonogramu (domyslnie o 7:30 i 21:30)
      i wysyla na zegarek treningi ulozone w Kreatorze.
   2. Sprawdza co minute, czy ktos nie wcisnal przycisku w przegladarce -
      jesli tak, rusza od razu, z zakresem dni wybranym na stronie.
+  3. W osobnym watku podpina nowe konta Garmina (login z ustawien konta,
+     ewentualnie kod MFA) - garmin_link.py.
 
-Dane logowania zostaja tutaj. API ich nie zna i nigdy nie wykonuje zapytan
-do Garmina - dostaje tylko gotowe wyniki. Dzieki temu kontener z aplikacja
-mozna kiedys wystawic dalej bez wynoszenia hasel.
+Tokeny Garmina leza w bazie zaszyfrowane; demon pobiera je z API na czas
+przebiegu do prywatnego katalogu tymczasowego (GARMINTOKENS), a odswiezone
+odsyla z powrotem. Hasel do Garmina nie ma nigdzie.
 
 Logi:
   - na standardowe wyjscie (docker compose logs -f worker / journalctl),
   - do pliku logs/sync-RRRR-MM.log,
   - na biezaco do API, skad czyta je strona glowna ("Pokaz log").
+
+Logi kazdego konta trafiaja do jego wlasnego podgladu na stronie.
 
 Wysylka planu na zegarek dziala tylko na zadanie (przycisk na stronie Plan):
 najblizsze 7 dni, wyslane zostaje tylko to, czego brakuje albo co sie zmienilo.
@@ -30,13 +34,18 @@ Uruchomienie recznie:
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from datetime import date, datetime, timedelta
 
-from api_client import api   # requests + token IAP w chmurze
+import garmin_link
+from api_client import for_user
 from dotenv import load_dotenv
+from garminconnect.client import Client
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(HERE, "..", ".env"))
@@ -50,6 +59,13 @@ LOG_PUSH_EVERY_S = 3                    # jak czesto dosylac log do API
 
 _pending_log: list[str] = []
 _last_push = 0.0
+
+# sesja HTTP w imieniu biezacego konta (user_id przestawiany w petli po kontach)
+api = for_user(None)
+SCRIPT_ENV: dict[str, str] = {}
+TOKENS_EXPIRED = "Tokeny Garmina wygasly"     # komunikat z garmin_auth.get_client
+BROKEN: list[str] = []
+TMP_ROOT = os.getenv("ARETE_TOKENS_TMP") or ("/dev/shm" if os.path.isdir("/dev/shm") else None)
 
 
 def log(msg: str) -> None:
@@ -70,6 +86,9 @@ def push_log(force: bool = False) -> None:
     """Dosyla zebrane linie do API co kilka sekund, zeby strona miala log na zywo."""
     global _last_push
     if not _pending_log or (not force and time.time() - _last_push < LOG_PUSH_EVERY_S):
+        return
+    if not api.user_id:
+        _pending_log.clear()    # linie demona (poza kontem) zostaja w pliku i na stdout
         return
     chunk = "".join(_pending_log)
     _pending_log.clear()
@@ -94,7 +113,7 @@ def run_script(name: str, args: list[str]) -> tuple[bool, str, str]:
     na biezaco. Zwraca (sukces, ostatnia linia, caly stdout).
     """
     cmd = [PYTHON, "-u", os.path.join(HERE, name)] + args
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, **SCRIPT_ENV, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     log(f"$ {name} {' '.join(args)}")
 
     p = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -113,6 +132,8 @@ def run_script(name: str, args: list[str]) -> tuple[bool, str, str]:
     p.wait()
 
     tail = lines[-1] if lines else ""
+    if any(TOKENS_EXPIRED in ln for ln in lines):
+        BROKEN.append(TOKENS_EXPIRED)
     if p.returncode != 0:
         return False, f"{name}: {tail[:200]}", "\n".join(lines)
     return True, tail, "\n".join(lines)
@@ -245,6 +266,86 @@ def ui_status() -> dict:
         return {}
 
 
+# ---------- konta ----------
+
+def accounts() -> list[dict]:
+    r = for_user(None).get(f"{API_URL}/api/internal/garmin/accounts", timeout=20)
+    r.raise_for_status()
+    return [a for a in r.json() if a.get("status") == "linked"]
+
+
+class AccountRun:
+    """
+    Kontekst przebiegu dla jednego konta: naglowek X-Arete-User, prywatny
+    katalog z tokenami (tmpfs, 0700) i odeslanie odswiezonych tokenow.
+    """
+
+    def __init__(self, acc: dict):
+        self.acc = acc
+
+    def __enter__(self):
+        push_log(force=True)
+        self.dir = tempfile.mkdtemp(prefix="garmin-", dir=TMP_ROOT)
+        c = Client()
+        c.loads(self.acc["tokens"])
+        c.dump(self.dir)
+        api.user_id = self.acc["user_id"]
+        SCRIPT_ENV.update(GARMINTOKENS=self.dir, ARETE_USER_ID=self.acc["user_id"])
+        return self
+
+    def __exit__(self, *exc):
+        push_log(force=True)
+        try:
+            c = Client()
+            c.load(self.dir)
+            fresh = c.dumps()
+            if fresh != self.acc["tokens"]:
+                for_user(None).put(f"{API_URL}/api/internal/garmin/accounts/{self.acc['user_id']}",
+                                   json={"tokens": fresh, "status": "linked"}, timeout=20)
+                self.acc["tokens"] = fresh
+        except Exception as e:
+            print(f"nie udalo sie odeslac tokenow ({self.acc['username']}): {str(e)[:80]}", flush=True)
+        finally:
+            shutil.rmtree(self.dir, ignore_errors=True)
+            api.user_id = None
+            SCRIPT_ENV.clear()
+        return False
+
+
+def mark_broken(acc: dict, message: str) -> None:
+    """Garmin odrzucil tokeny - konto musi podpiac Garmina ponownie."""
+    try:
+        for_user(None).put(f"{API_URL}/api/internal/garmin/accounts/{acc['user_id']}",
+                           json={"status": "error", "error": message[:300]}, timeout=20)
+    except Exception:
+        pass
+
+
+def import_legacy_tokens() -> None:
+    """
+    Jednorazowo: tokeny z dysku workera (sprzed kont) trafiaja do konta
+    wlasciciela, zeby Kuba nie musial podpinac Garmina od nowa. Do skutku -
+    API odmawia, dopoki dane sprzed kont nie sa przepiete na prawdziwe konto.
+    """
+    marker = os.path.join(garmin_link.LEGACY_TOKEN_DIR, ".imported")
+    if os.path.exists(marker) or not os.path.isdir(garmin_link.LEGACY_TOKEN_DIR):
+        return
+    try:
+        c = Client()
+        c.load(garmin_link.LEGACY_TOKEN_DIR)
+        tokens = c.dumps()
+    except Exception:
+        return
+    try:
+        r = for_user(None).post(f"{API_URL}/api/internal/garmin/import-owner",
+                                json={"tokens": tokens}, timeout=20)
+    except Exception:
+        return
+    if r.status_code == 200:
+        open(marker, "w").close()
+        log("tokeny Garmina z dysku przypisane do konta wlasciciela")
+
+
 def wait_for_api(max_wait_s: int = 300) -> bool:
     """Po restarcie maszyny demon moze wstac przed kontenerami."""
     waited = 0
@@ -258,9 +359,30 @@ def wait_for_api(max_wait_s: int = 300) -> bool:
     return False
 
 
+def handle(acc: dict, args, scheduled: bool) -> None:
+    """Zgloszenia z przegladarki tego konta albo przebieg z harmonogramu."""
+    with AccountRun(acc):
+        st = ui_status()
+        if st.get("requested"):
+            log(f"[{acc['username']}] zgloszenie z przegladarki")
+            if st.get("requested_from"):
+                start = date.fromisoformat(st["requested_from"])
+                end = date.fromisoformat(st.get("requested_to") or date.today().isoformat())
+            else:
+                start, end = default_range(args.days)
+            sync_once(start, end, bool(st.get("requested_only_missing")),
+                      bool(st.get("requested_skip_partial")))
+        elif st.get("push_requested"):
+            log(f"[{acc['username']}] zgloszenie wysylki planu z przegladarki")
+            push_once(int(st.get("push_days") or 7))
+        elif scheduled:
+            log(f"[{acc['username']}] synchronizacja z harmonogramu")
+            sync_once(*default_range(args.days))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--once", action="store_true", help="jeden przebieg i koniec")
+    ap.add_argument("--once", action="store_true", help="jeden przebieg dla kazdego konta i koniec")
     ap.add_argument("--hours", nargs="*", type=int, default=[7, 21],
                     help="godziny harmonogramu, domyslnie 7 i 21")
     ap.add_argument("--days", type=int, default=3,
@@ -272,9 +394,13 @@ def main():
         sys.exit(1)
 
     if args.once:
-        sync_once(*default_range(args.days))
+        for acc in accounts():
+            with AccountRun(acc):
+                sync_once(*default_range(args.days))
         return
 
+    threading.Thread(target=garmin_link.serve, args=(API_URL, log), daemon=True,
+                     name="garmin-link").start()
     log(f"demon wystartowal, API {API_URL}, harmonogram: {args.hours}, "
         f"zgloszenia z przegladarki sprawdzane co {CHECK_EVERY_S} s")
 
@@ -282,31 +408,22 @@ def main():
     log(f"najblizsza planowana synchronizacja: {nxt:%Y-%m-%d %H:%M}")
 
     while True:
+        scheduled = datetime.now() >= nxt
         try:
-            st = ui_status()
-            req = st if st.get("requested") else None
-            if req:
-                log("zgloszenie z przegladarki")
-                if req.get("requested_from"):
-                    start = date.fromisoformat(req["requested_from"])
-                    end = date.fromisoformat(req.get("requested_to") or date.today().isoformat())
-                else:
-                    start, end = default_range(args.days)
-                sync_once(start, end, bool(req.get("requested_only_missing")),
-                          bool(req.get("requested_skip_partial")))
-            elif st.get("push_requested"):
-                log("zgloszenie wysylki planu z przegladarki")
-                push_once(int(st.get("push_days") or 7))
-            elif datetime.now() >= nxt:
-                log("synchronizacja z harmonogramu")
-                sync_once(*default_range(args.days))
-                nxt = next_scheduled(args.hours)
-                log(f"nastepna: {nxt:%Y-%m-%d %H:%M}")
+            import_legacy_tokens()
+            for acc in accounts():
+                BROKEN.clear()
+                try:
+                    handle(acc, args, scheduled)
+                except Exception as e:
+                    log(f"[{acc['username']}] blad: {str(e)[:150]}")
+                if BROKEN:
+                    mark_broken(acc, "Garmin wylogowal Arete - podepnij Garmina ponownie w ustawieniach")
         except Exception as e:
             log(f"blad petli: {str(e)[:150]}")
-            push_log(force=True)
-            report(status="failed", message=str(e)[:300])
-
+        if scheduled:
+            nxt = next_scheduled(args.hours)
+            log(f"nastepna planowana synchronizacja: {nxt:%Y-%m-%d %H:%M}")
         time.sleep(CHECK_EVERY_S)
 
 

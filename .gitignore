@@ -42,3 +42,7 @@ tfplan
 crash.log
 packer_cache/
 infra/terraform/.build/
+
+# kopiowany przy budowaniu
+web/public/maplibre/
+*.tsbuildinfo

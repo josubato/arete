@@ -20,6 +20,7 @@ from datetime import date, timedelta
 
 from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
+from garmin_auth import get_client   # tokeny konta z GARMINTOKENS
 
 try:
     from garminconnect import Garmin
@@ -29,24 +30,6 @@ except ImportError:
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 API_URL = os.getenv("ARETE_API_URL", "http://localhost:8000")
-TOKEN_DIR = os.path.expanduser("~/.garth")
-
-
-def get_client() -> Garmin:
-    """Logowanie z cache tokenow - haslo uzywane tylko przy pierwszym razie."""
-    email = os.getenv("GARMIN_EMAIL")
-    password = os.getenv("GARMIN_PASSWORD")
-
-    client = Garmin(email, password)
-    try:
-        client.login(TOKEN_DIR)  # proba z tokenow
-        print("Zalogowano z cache tokenow")
-    except Exception:
-        print("Cache tokenow nieaktualny - logowanie haslem...")
-        client.login()
-        client.garth.dump(TOKEN_DIR)
-        print(f"Tokeny zapisane w {TOKEN_DIR}")
-    return client
 
 
 def safe(fn, *args, default=None):

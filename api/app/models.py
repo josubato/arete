@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text,
-    func,
+    UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -63,6 +63,8 @@ class SyncStatus(str, enum.Enum):
 class UserProfile(Base):
     __tablename__ = "user_profile"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     birth_date: Mapped[date | None]
     height_cm: Mapped[int | None]
@@ -80,6 +82,10 @@ class UserProfile(Base):
 class DailyMetrics(Base):
     __tablename__ = "daily_metrics"
 
+    # wlasciciel wiersza (razem z data tworzy klucz). Izolacji miedzy kontami
+    # pilnuje tez sam Postgres - row level security z migracji 0002.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 2))
     sleep_score: Mapped[int | None]
@@ -113,6 +119,8 @@ class DailyMetrics(Base):
 class Workout(Base):
     __tablename__ = "workouts"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date: Mapped[date] = mapped_column(Date, index=True)
     type: Mapped[WorkoutType] = mapped_column(Enum(WorkoutType))
@@ -130,7 +138,7 @@ class Workout(Base):
     exercises: Mapped[list | None] = mapped_column(JSONB)
     rpe: Mapped[int | None]
     notes: Mapped[str | None] = mapped_column(Text)
-    garmin_activity_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    garmin_activity_id: Mapped[str | None] = mapped_column(String(64))
     # sesja planu wyslana na zegarek: id treningu w Garmin Connect i odcisk
     # wyslanej wersji - zmiana daty albo tresci (np. po zlej nocy) = aktualizacja
     pushed_workout_id: Mapped[str | None] = mapped_column(String(64))
@@ -151,13 +159,23 @@ class Workout(Base):
     elevation_gain_m: Mapped[int | None]
     aerobic_te: Mapped[float | None] = mapped_column(Numeric(3, 1))
     anaerobic_te: Mapped[float | None] = mapped_column(Numeric(3, 1))
+    # do feedu: kiedy dokladnie, jaki sport wg Garmina (running, cycling,
+    # walking...) i kto widzi aktywnosc (followers = obserwujacy, private = nikt)
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    activity_type: Mapped[str | None] = mapped_column(String(40))
+    visibility: Mapped[str] = mapped_column(String(12), default="followers",
+                                            server_default="followers")
+
+    __table_args__ = (UniqueConstraint("user_id", "garmin_activity_id"),)
 
 
 class TrainingPlan(Base):
     __tablename__ = "training_plans"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    week_start: Mapped[date] = mapped_column(Date, unique=True)
+    week_start: Mapped[date] = mapped_column(Date)
     week_end: Mapped[date]
     phase: Mapped[TrainingPhase] = mapped_column(Enum(TrainingPhase), default=TrainingPhase.base)
     target_long_run_km: Mapped[float | None] = mapped_column(Numeric(5, 2))
@@ -167,10 +185,16 @@ class TrainingPlan(Base):
     completion_pct: Mapped[float | None] = mapped_column(Numeric(5, 2))
     notes: Mapped[str | None] = mapped_column(Text)
 
+    __table_args__ = (UniqueConstraint("user_id", "week_start"),)
+
 
 class DailyRecommendation(Base):
     __tablename__ = "daily_recommendations"
 
+    # wlasciciel wiersza (razem z data tworzy klucz). Izolacji miedzy kontami
+    # pilnuje tez sam Postgres - row level security z migracji 0002.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     recommended_workout_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workouts.id"))
     fallback_workout_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workouts.id"))
@@ -190,6 +214,8 @@ class DailyRecommendation(Base):
 class NutritionLog(Base):
     __tablename__ = "nutrition_log"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date: Mapped[date] = mapped_column(Date, index=True)
     meal_type: Mapped[MealType] = mapped_column(Enum(MealType))
@@ -205,6 +231,10 @@ class NutritionLog(Base):
 class ShiftSchedule(Base):
     __tablename__ = "shift_schedule"
 
+    # wlasciciel wiersza (razem z data tworzy klucz). Izolacji miedzy kontami
+    # pilnuje tez sam Postgres - row level security z migracji 0002.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     shift_type: Mapped[ShiftType] = mapped_column(Enum(ShiftType))
     custom_note: Mapped[str | None] = mapped_column(String(300))
@@ -218,6 +248,8 @@ class BodyMeasurement(Base):
     """
     __tablename__ = "body_measurements"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date: Mapped[date] = mapped_column(Date, index=True)
     weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 2))
@@ -244,6 +276,8 @@ class CustomWorkout(Base):
     """
     __tablename__ = "custom_workouts"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(120))
     sex: Mapped[str] = mapped_column(String(8), default="male")   # do podgladu sylwetki
@@ -258,7 +292,7 @@ class CustomWorkout(Base):
 
 class SyncState(Base):
     """
-    Stan synchronizacji z Garminem. Jeden wiersz o staly identyfikatorze.
+    Stan synchronizacji z Garminem. Jeden wiersz na konto.
 
     Demon dzialajacy na hoście zapisuje tu wynik kazdego przebiegu, a interfejs
     czyta, kiedy ostatnio cos sie pobralo. Pole `requested_at` sluzy do
@@ -266,11 +300,12 @@ class SyncState(Base):
     zauwaza przy najblizszym sprawdzeniu i rusza od razu, nie czekajac na
     swoj harmonogram.
 
-    Dane logowania do Garmina zostaja po stronie demona - API ich nie zna.
+    API nigdy nie laczy sie z Garminem - robi to tylko demon (worker).
     """
     __tablename__ = "sync_state"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_status: Mapped[str | None] = mapped_column(String(16))     # ok | partial | failed
@@ -294,3 +329,164 @@ class SyncState(Base):
     last_push_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_push_status: Mapped[str | None] = mapped_column(String(16))
     last_push_message: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------- konta ----------
+
+class User(Base):
+    """
+    Konto. Mail jest zaszyfrowany (AES-256-GCM, app/crypto.py); do wyszukiwania
+    i pilnowania unikalnosci sluzy jego HMAC (email_hash), wiec zrzut bazy nie
+    zdradza adresow. Z hasla zostaje tylko skrot Argon2id.
+
+    role: owner (Kuba - plan, zaproszenia), user, legacy (tymczasowy wlasciciel
+    danych sprzed kont, przepinany na prawdziwe konto przez `python -m app.cli`).
+    """
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    username: Mapped[str] = mapped_column(String(24), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(60))
+    email_enc: Mapped[str] = mapped_column(Text)
+    email_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(16), default="user", server_default="user")
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # co widza obserwujacy: activities, hrv, sleep, rhr, weight, body_battery, steps, vo2max
+    share_metrics: Mapped[list] = mapped_column(JSONB, default=lambda: ["activities"],
+                                                server_default='["activities"]')
+    # na trasach pokazywanych innym ucinamy poczatek i koniec (adres domu)
+    hide_route_ends: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
+class AuthSession(Base):
+    """Sesja logowania. W ciasteczku jest losowy token, w bazie tylko jego SHA-256."""
+    __tablename__ = "sessions"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(200))
+
+
+class AuthToken(Base):
+    """Jednorazowy link z maila: potwierdzenie adresu (verify) albo nowe haslo (reset)."""
+    __tablename__ = "auth_tokens"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Invite(Base):
+    """Kod zaproszenia - bez niego nie da sie zalozyc konta. W bazie tylko skrot kodu."""
+    __tablename__ = "invites"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    label: Mapped[str | None] = mapped_column(String(60))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int] = mapped_column(Integer, default=1)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Throttle(Base):
+    """Licznik prob (logowanie, rejestracja, maile) w oknie czasowym."""
+    __tablename__ = "throttle"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GarminAccount(Base):
+    """
+    Podpiety Garmin. Tylko tokeny sesji, zaszyfrowane kluczem aplikacji
+    i zwiazane z kontem (AAD = user_id) - hasla do Garmina nie trzymamy.
+    """
+    __tablename__ = "garmin_accounts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    tokens_enc: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="linked")   # linked | error
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class GarminLinkRequest(Base):
+    """
+    Podpinanie Garmina w toku. Login i haslo leza tu zaszyfrowane tylko do
+    chwili, gdy worker je odbierze (kasuje je od razu), a zgloszenie wygasa
+    po 15 minutach. Kod MFA z maila od Garmina idzie ta sama droga.
+    state: pending -> working -> (mfa -> working) -> linked | failed
+    """
+    __tablename__ = "garmin_link_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    creds_enc: Mapped[str | None] = mapped_column(Text)
+    mfa_code_enc: Mapped[str | None] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(String(16), default="pending")
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- spolecznosc ----------
+
+class Follow(Base):
+    """Obserwowanie. To dane zdrowotne, wiec kazda prosba wymaga akceptacji."""
+    __tablename__ = "follows"
+
+    follower_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    followee_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")   # pending | accepted
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Kudos(Base):
+    __tablename__ = "kudos"
+
+    workout_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workouts.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workout_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workouts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ActivityRoute(Base):
+    """Trasa z GPS uproszczona do kilkuset punktow: [[lat, lon], ...]."""
+    __tablename__ = "activity_routes"
+
+    workout_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workouts.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    points: Mapped[list] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

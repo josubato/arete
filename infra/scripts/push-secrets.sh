@@ -10,6 +10,8 @@ declare -A MAP=(
   [GARMIN_EMAIL]=arete-garmin-email
   [GARMIN_PASSWORD]=arete-garmin-password
   [GARMIN_PERSONAL_API_KEY]=arete-garmin-personal-api-key
+  # klucz API Resend (SMTP) - dopisz SMTP_PASSWORD=... do .env po zalozeniu konta w resend.com
+  [SMTP_PASSWORD]=arete-smtp-password
 )
 
 for key in "${!MAP[@]}"; do

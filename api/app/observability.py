@@ -8,16 +8,17 @@ Dwie warstwy:
     serwera HTTP - raportuje do API (sync_state), wiec tu jest jedno zrodlo prawdy.
 
 Danych zdrowotnych (sen, HRV, waga) tu nie ma - Grafana czyta je wprost z Postgresa.
+Stan synchronizacji dotyczy konta wlasciciela; dla wszystkich - tylko liczba kont.
 """
 from datetime import timedelta
 
 from prometheus_client import REGISTRY
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_fastapi_instrumentator import Instrumentator
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 
-from .db import SessionLocal
-from .models import DailyMetrics, SyncState
+from .db import SessionLocal, set_context
+from .models import DailyMetrics, SyncState, User
 from .services.coverage import day_state
 from .timeutil import local_today, utcnow
 
@@ -31,10 +32,23 @@ def _age(ts) -> float:
 class AreteCollector:
     """Gauge'e liczone na zadanie - zawsze aktualne, bez osobnego procesu."""
 
+    def describe(self):
+        # bez tego rejestracja wywoluje collect() juz przy imporcie - przed
+        # migracjami, ktore zakladaja role bazy
+        return []
+
     def collect(self):
         db = SessionLocal()
         try:
-            s = db.get(SyncState, 1)
+            users = dict(db.execute(
+                select(User.email_verified_at.is_not(None), func.count())
+                .where(User.role != "legacy").group_by(User.email_verified_at.is_not(None))
+            ).all())
+            # synchronizacja i pokrycie dni - konto wlasciciela (Kuba)
+            owner = db.execute(text("SELECT arete_owner_id()")).scalar()
+            db.commit()
+            set_context(db, user_id=owner)
+            s = db.execute(select(SyncState)).scalar_one_or_none()
             today = local_today()
             start = today - timedelta(days=COVERAGE_DAYS - 1)
             rows = {m.date: m for m in db.execute(
@@ -58,6 +72,10 @@ class AreteCollector:
         push_status = GaugeMetricFamily("arete_push_last_status",
                                         "Wynik ostatniej wysylki planu (1 = ten status)",
                                         labels=["status"])
+        accounts = GaugeMetricFamily("arete_users", "Konta wg potwierdzenia maila",
+                                     labels=["verified"])
+        accounts.add_metric(["true"], users.get(True, 0))
+        accounts.add_metric(["false"], users.get(False, 0))
         coverage = GaugeMetricFamily("arete_metrics_days",
                                      f"Dni z ostatnich {COVERAGE_DAYS} wg stanu danych",
                                      labels=["state"])
@@ -83,7 +101,7 @@ class AreteCollector:
             coverage.add_metric([k], v)
 
         yield from (last_run, last_ok, status, running, pending,
-                    push_age, push_status, coverage)
+                    push_age, push_status, coverage, accounts)
 
 
 _registered = False

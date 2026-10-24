@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..db import by_date
 from ..models import DailyMetrics, Workout
 from ..timeutil import utcnow
 from . import decision_engine as engine
@@ -95,7 +96,7 @@ def manifest(db: Session, today: date, days: int = 7) -> dict:
         .order_by(Workout.date)
     ).scalars().all()
 
-    has_today_data = db.get(DailyMetrics, today) is not None
+    has_today_data = by_date(db, DailyMetrics, today) is not None
     readiness = engine.build_input(db, today, []) if has_today_data else None
 
     items = []

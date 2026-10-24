@@ -20,6 +20,7 @@ import sys
 from collections import defaultdict
 
 from dotenv import load_dotenv
+from garmin_auth import get_client   # tokeny konta z GARMINTOKENS
 
 try:
     from garminconnect import Garmin
@@ -31,7 +32,6 @@ from garmin_api import describe, raw_get
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOKEN_DIR = os.path.expanduser("~/.garth")
 OUT_JSON = os.path.join(HERE, "exercises.json")
 OUT_MD = os.path.join(HERE, "exercises.md")
 
@@ -43,19 +43,6 @@ ENDPOINTS = [
     "/workout-service/workout/exercise/types",
     "/activity-service/exercise/types",
 ]
-
-
-def get_client() -> Garmin:
-    client = Garmin(os.getenv("GARMIN_EMAIL"), os.getenv("GARMIN_PASSWORD"))
-    try:
-        client.login(TOKEN_DIR)
-        print("Zalogowano z cache tokenow")
-    except Exception:
-        print("Logowanie haslem...")
-        client.login()
-        if hasattr(client, "garth"):
-            client.garth.dump(TOKEN_DIR)
-    return client
 
 
 def fetch_catalog(client: Garmin) -> list | dict | None:

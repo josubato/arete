@@ -20,9 +20,19 @@ services:
     build: ./api
     container_name: arete-api
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
-    env_file: .env
+    # tylko to, czego API potrzebuje - hasla do Garmina zna wylacznie worker
     environment:
+      # wlasciciel schematu - migracje przy starcie; praca API jako arete_app (RLS)
       DATABASE_URL: postgresql+psycopg://arete:arete_dev_password@db:5432/arete
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?ustaw APP_DB_PASSWORD w .env}
+      DATA_KEY: ${DATA_KEY:?ustaw DATA_KEY w .env}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?ustaw SERVICE_TOKEN w .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      # wejscie z telefonu w sieci domowej, np. http://192.168.1.15:3000
+      EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
       # rola tylko do odczytu dla Grafany - API zaklada ja przy starcie
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_ro_dev_password}
     ports:
@@ -33,30 +43,40 @@ services:
     volumes:
       - ./api/app:/code/app   # hot-reload w dev
 
+  # Skrzynka na maile z aplikacji (potwierdzenia, reset hasla) - nic nie wychodzi
+  # do internetu. Podglad: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: arete-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
+
   web:
-    build: ./web
+    build:
+      context: ./web
+      # Next.js przekazuje /api/* do API (ten sam adres co strona = ciasteczko
+      # sesji dziala bez CORS); w chmurze /api/* kieruje load balancer
+      args:
+        API_INTERNAL_URL: http://api:8000
     container_name: arete-web
-    # Adresu API nie ustawiamy tutaj: zmienne NEXT_PUBLIC_* sa wkompilowywane
-    # podczas budowania, wiec wpis w tej sekcji nie trafilby do kodu klienta.
-    # Frontend wyznacza adres z hosta, pod ktorym otwarto strone (web/lib/api.ts),
-    # dzieki czemu dziala tak samo z localhost i z adresu w sieci lokalnej.
     ports:
       - "3000:3000"
     depends_on:
       - api
 
-  # Demon synchronizacji z Garminem. Jedyny kontener, ktory zna haslo do
-  # Garmina (z .env). Tokeny sesji trzymane w wolumenie, logi w worker/logs.
-  # Kontener dziala jako uzytkownik app (uid 10001), nie root.
-  # Pierwsze logowanie (moze wymagac kodu MFA z maila) - raz, interaktywnie:
-  #   docker compose run --rm worker python garmin_sync.py
+  # Demon synchronizacji z Garminem - jedyny kontener, ktory rozmawia z Garminem.
+  # Synchronizuje po kolei wszystkie konta z podpietym Garminem (tokeny
+  # zaszyfrowane w bazie, pobiera je z API) i obsluguje podpinanie z ustawien
+  # konta (login + kod MFA). Dziala jako uzytkownik app (uid 10001), nie root.
   worker:
     build: ./worker
     container_name: arete-worker
-    env_file: .env
     environment:
       ARETE_API_URL: http://api:8000
       ARETE_LOG_DIR: /code/logs
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?ustaw SERVICE_TOKEN w .env}
+      GARMIN_PERSONAL_API_KEY: ${GARMIN_PERSONAL_API_KEY:-}
       TZ: Europe/Warsaw
     volumes:
       - garmin_tokens:/home/app/.garth

@@ -1,4 +1,6 @@
-from datetime import date
+import uuid
+from datetime import date, datetime
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -82,10 +84,16 @@ class WorkoutIn(BaseModel):
     elevation_gain_m: int | None = None
     aerobic_te: float | None = None
     anaerobic_te: float | None = None
+    # feed: dokladny start i sport wg Garmina (running, cycling, walking...)
+    start_time: datetime | None = None
+    activity_type: str | None = None
 
 
 class WorkoutOut(WorkoutIn):
     model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID | None = None
+    visibility: str | None = None
 
 
 

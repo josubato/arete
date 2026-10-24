@@ -153,11 +153,42 @@ testy ─► obrazy kontenerów (tylko zmienione usługi) ─► Packer ─► t
 | Logi kontenerów | Konsola → Logging, filtr `resource.type="gce_instance"`, albo na maszynie `docker compose -f /opt/arete/compose.yml logs -f` |
 | UI Prometheusa | `gcloud compute ssh arete-monitoring-xxxx --tunnel-through-iap -- -L 9090:localhost:9090`, potem http://localhost:9090 |
 | Rollback | `gcloud compute images deprecate <najnowszy> --state=DEPRECATED`, potem `terraform apply` (rodzina wskaże poprzedni obraz) |
-| Ponowne logowanie do Garmina | SSH na workera: `sudo docker compose -f /opt/arete/compose.yml run --rm worker python garmin_sync.py` |
+| Ponowne podpięcie Garmina | W aplikacji: Ustawienia → Garmin (login + ewentualny kod MFA) |
+| Polecenia kont (zaproszenie itd.) | SSH na API: `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli --help` |
+
+## Konta użytkowników
+
+API trzyma dane wielu osób. Izolację wymusza Postgres (row level security, migracja
+`api/app/migrations/versions/0002_accounts.py`): API pracuje jako rola `arete_app`,
+która widzi tylko wiersze zalogowanej osoby. Maile i tokeny Garmina są szyfrowane
+kluczem `arete-data-key`, a z haseł zostaje skrót Argon2id.
+
+Wdrożenie, krok po kroku:
+
+1. **Push i deploy** (IAP zostaje, `public_app = false`). Przy starcie API migruje bazę.
+   Dotychczasowe dane trafiają na tymczasowe konto `_legacy`.
+2. **Twoje konto bez maila.** SSH na API, potem
+   `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli create-owner <nazwa> <mail>`.
+   Hasło wpisujesz ukryte. Komenda przepina dane `_legacy` na Twoje konto, a worker sam
+   przypisze Ci tokeny Garmina z dysku.
+3. **Poczta.** Załóż konto w resend.com i dodaj domenę `aarete.pl`. Rekordy DNS
+   (SPF, DKIM) wpisujesz u rejestratora albo w Cloudflare. Potem `SMTP_PASSWORD=<klucz API>`
+   w `.env` i `./infra/scripts/push-secrets.sh`.
+4. **Domena.** W tfvars ustaw `domain = "aarete.pl"`, a w DNS rekord A na IP load balancera.
+   Certyfikat Google wystawi się sam.
+5. **Otwarcie.** W tfvars ustaw `public_app = true`. Od tej chwili strona i API są publiczne
+   (logowanie kontami Arete), a Grafana dalej stoi za IAP.
+6. **Zaproszenia** generujesz w aplikacji: Ustawienia → Zaproszenia.
+
+**Klucz danych:** `arete-data-key` przy przeprowadzce przenieś razem z bazą. Nowy klucz
+oznacza, że maile i tokeny Garmina będą nie do odczytu.
 
 ## Przeprowadzka na nowe konto (styczeń 2027)
 
 1. `./infra/scripts/migrate-db.sh export`, a potem pobierz plik z bucketu na dysk.
 2. Na nowym koncie: nowy projekt → `bootstrap.sh` → zmień `project_id` i nazwę bucketu stanu w `versions.tf`.
-3. Kroki 2–6 z „Pierwszego wdrożenia”. Import bazy z pobranego pliku.
+3. Kroki 2–6 z „Pierwszego wdrożenia”. Import bazy z pobranego pliku. **Przed** pierwszym
+   startem API wgraj stary klucz danych:
+   `gcloud secrets versions access latest --secret=arete-data-key --project=kuba-2026 | gcloud secrets versions add arete-data-key --data-file=- --project=<nowy>`
+   (i `terraform import` / pomiń generowanie, żeby nie nadpisać go nowym).
 4. Stary projekt: `gcloud projects delete kuba-2026`.

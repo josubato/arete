@@ -5,7 +5,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..db import get_db
+from ..db import by_date
+from ..deps import current_principal, get_user_db, require_owner
 from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, ShiftSchedule,
                       ShiftType, SyncState, UserProfile, Workout, WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
@@ -14,23 +15,20 @@ from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
 from ..services import decision_engine as engine
 from ..timeutil import local_today, utcnow
 
-router = APIRouter()
-
-
-@router.get("/health")
-def health():
-    return {"status": "ok", "app": "arete-api"}
+# kazdy endpoint tutaj wymaga zalogowania (albo workera w czyims imieniu);
+# dane i tak filtruje Postgres po koncie z get_user_db
+router = APIRouter(dependencies=[Depends(current_principal)])
 
 
 # ---------- profil ----------
 
 @router.get("/profile", response_model=ProfileOut | None)
-def get_profile(db: Session = Depends(get_db)):
+def get_profile(db: Session = Depends(get_user_db)):
     return db.execute(select(UserProfile)).scalars().first()
 
 
 @router.post("/profile", response_model=ProfileOut)
-def upsert_profile(payload: ProfileIn, db: Session = Depends(get_db)):
+def upsert_profile(payload: ProfileIn, db: Session = Depends(get_user_db)):
     profile = db.execute(select(UserProfile)).scalars().first()
     if profile is None:
         profile = UserProfile()
@@ -45,8 +43,8 @@ def upsert_profile(payload: ProfileIn, db: Session = Depends(get_db)):
 # ---------- metryki dzienne ----------
 
 @router.post("/metrics", response_model=MetricsOut)
-def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_db)):
-    row = db.get(DailyMetrics, payload.date)
+def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_user_db)):
+    row = by_date(db, DailyMetrics, payload.date)
     if row is None:
         row = DailyMetrics(date=payload.date)
         db.add(row)
@@ -61,15 +59,15 @@ def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_db)):
 
 
 @router.get("/metrics/{day}", response_model=MetricsOut)
-def get_metrics(day: date, db: Session = Depends(get_db)):
-    row = db.get(DailyMetrics, day)
+def get_metrics(day: date, db: Session = Depends(get_user_db)):
+    row = by_date(db, DailyMetrics, day)
     if row is None:
         raise HTTPException(404, "Brak metryk dla tego dnia")
     return row
 
 
 @router.get("/metrics", response_model=list[MetricsOut])
-def list_metrics(limit: int = 30, db: Session = Depends(get_db)):
+def list_metrics(limit: int = 30, db: Session = Depends(get_user_db)):
     rows = db.execute(
         select(DailyMetrics).order_by(DailyMetrics.date.desc()).limit(limit)
     ).scalars().all()
@@ -92,14 +90,14 @@ def _height(db: Session) -> float | None:
 
 
 @router.get("/measurements", response_model=list[MeasurementOut])
-def list_measurements(db: Session = Depends(get_db)):
+def list_measurements(db: Session = Depends(get_user_db)):
     rows = db.execute(select(BodyMeasurement).order_by(BodyMeasurement.date)).scalars().all()
     height = _height(db)
     return [_measurement_out(r, height) for r in rows]
 
 
 @router.post("/measurements", response_model=MeasurementOut)
-def upsert_measurement(payload: MeasurementIn, db: Session = Depends(get_db)):
+def upsert_measurement(payload: MeasurementIn, db: Session = Depends(get_user_db)):
     """
     Jeden wpis na dzien - zapis z ta sama data zastepuje poprzedni w calosci
     (formularz wysyla wszystkie pola, wiec puste pole oznacza "nie mierzylem").
@@ -115,7 +113,7 @@ def upsert_measurement(payload: MeasurementIn, db: Session = Depends(get_db)):
         setattr(row, k, v)
 
     if payload.weight_kg is not None:
-        metrics = db.get(DailyMetrics, payload.date)
+        metrics = by_date(db, DailyMetrics, payload.date)
         if metrics is None:
             metrics = DailyMetrics(date=payload.date)
             db.add(metrics)
@@ -127,7 +125,7 @@ def upsert_measurement(payload: MeasurementIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/measurements/{day}")
-def delete_measurement(day: date, db: Session = Depends(get_db)):
+def delete_measurement(day: date, db: Session = Depends(get_user_db)):
     row = db.execute(
         select(BodyMeasurement).where(BodyMeasurement.date == day)
     ).scalars().first()
@@ -141,8 +139,8 @@ def delete_measurement(day: date, db: Session = Depends(get_db)):
 # ---------- grafik zmian ----------
 
 @router.post("/shifts")
-def upsert_shift(payload: ShiftIn, db: Session = Depends(get_db)):
-    row = db.get(ShiftSchedule, payload.date)
+def upsert_shift(payload: ShiftIn, db: Session = Depends(get_user_db)):
+    row = by_date(db, ShiftSchedule, payload.date)
     if row is None:
         row = ShiftSchedule(date=payload.date, shift_type=ShiftType(payload.shift_type))
         db.add(row)
@@ -156,7 +154,7 @@ def upsert_shift(payload: ShiftIn, db: Session = Depends(get_db)):
 # ---------- rekomendacja dnia ----------
 
 @router.get("/recommendation/today", response_model=RecommendationOut)
-def recommendation_today(db: Session = Depends(get_db)):
+def recommendation_today(db: Session = Depends(get_user_db)):
     today = local_today()
 
     # jesli plan jest zaimportowany, koszyk tygodnia pochodzi z niego,
@@ -191,7 +189,7 @@ def recommendation_today(db: Session = Depends(get_db)):
 # ---------- treningi / aktywnosci ----------
 
 @router.post("/workouts", response_model=WorkoutOut)
-def upsert_workout(payload: WorkoutIn, db: Session = Depends(get_db)):
+def upsert_workout(payload: WorkoutIn, db: Session = Depends(get_user_db)):
     """Idempotentne po garmin_activity_id - ponowny sync nie duplikuje."""
     row = None
     if payload.garmin_activity_id:
@@ -212,7 +210,7 @@ def upsert_workout(payload: WorkoutIn, db: Session = Depends(get_db)):
 
 
 @router.get("/workouts", response_model=list[WorkoutOut])
-def list_workouts(limit: int = 200, type: str | None = None, db: Session = Depends(get_db)):
+def list_workouts(limit: int = 200, type: str | None = None, db: Session = Depends(get_user_db)):
     q = select(Workout).order_by(Workout.date.desc()).limit(limit)
     if type:
         q = select(Workout).where(Workout.type == WorkoutType(type)).order_by(
@@ -224,7 +222,7 @@ def list_workouts(limit: int = 200, type: str | None = None, db: Session = Depen
 # ---------- analityka ----------
 
 @router.get("/analytics")
-def analytics(days: int = 120, pred_source: str = "runs", db: Session = Depends(get_db)):
+def analytics(days: int = 120, pred_source: str = "runs", db: Session = Depends(get_user_db)):
     """
     Pelny raport metryk. pred_source: "runs" (tylko biegi) albo "all"
     (wszystkie aktywnosci) - wplywa na korekte formy w historii prognoz.
@@ -234,7 +232,7 @@ def analytics(days: int = 120, pred_source: str = "runs", db: Session = Depends(
 
 
 @router.get("/calendar")
-def calendar(days: int = 120, db: Session = Depends(get_db)):
+def calendar(days: int = 120, db: Session = Depends(get_user_db)):
     """Dane dzien po dniu: metryki, aktywnosci, zmiana w pracy."""
     from datetime import timedelta
     end = local_today()
@@ -293,8 +291,8 @@ def calendar(days: int = 120, db: Session = Depends(get_db)):
 
 # ---------- plan treningowy ----------
 
-@router.post("/plan/import")
-def plan_import(replace: bool = True, db: Session = Depends(get_db)):
+@router.post("/plan/import", dependencies=[Depends(require_owner)])
+def plan_import(replace: bool = True, db: Session = Depends(get_user_db)):
     """Wgrywa plan Silesia Marathon do bazy jako sesje zaplanowane."""
     from ..services.plan_service import import_plan, match_completed
     result = import_plan(db, replace=replace)
@@ -303,14 +301,14 @@ def plan_import(replace: bool = True, db: Session = Depends(get_db)):
 
 
 @router.post("/plan/sync")
-def plan_sync(db: Session = Depends(get_db)):
+def plan_sync(db: Session = Depends(get_user_db)):
     """Dopasowuje wykonane treningi z Garmina do zaplanowanych sesji."""
     from ..services.plan_service import match_completed
     return match_completed(db)
 
 
 @router.post("/plan/realign")
-def plan_realign(session_id: str, db: Session = Depends(get_db)):
+def plan_realign(session_id: str, db: Session = Depends(get_user_db)):
     """
     Po zrobieniu innej silowni niz w planie (B zamiast A): zamienia te sesje
     z najblizsza sesja zrobionego rodzaju w tym samym tygodniu.
@@ -323,14 +321,14 @@ def plan_realign(session_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/plan")
-def plan_get(db: Session = Depends(get_db)):
+def plan_get(db: Session = Depends(get_user_db)):
     """Stan realizacji planu: biezacy tydzien, progresja longow, dni do startu."""
     from ..services.plan_service import plan_status
     return plan_status(db)
 
 
 @router.get("/plan/push-manifest")
-def plan_push_manifest(days: int = 7, db: Session = Depends(get_db)):
+def plan_push_manifest(days: int = 7, db: Session = Depends(get_user_db)):
     """
     Co z najblizszych dni planu jest na zegarku, czego brakuje i co trzeba
     zaktualizowac. Dzisiejsza sesja oceniana pod katem regeneracji po nocy.
@@ -340,7 +338,7 @@ def plan_push_manifest(days: int = 7, db: Session = Depends(get_db)):
 
 
 @router.post("/plan/push-request")
-def plan_push_request(days: int = 7, db: Session = Depends(get_db)):
+def plan_push_request(days: int = 7, db: Session = Depends(get_user_db)):
     """Zgloszenie wysylki planu na zegarek - podejmuje je demon (worker)."""
     r = _sync_row(db)
     r.push_requested_at = utcnow()
@@ -351,7 +349,7 @@ def plan_push_request(days: int = 7, db: Session = Depends(get_db)):
 
 @router.post("/plan/pushed")
 def plan_pushed(session_id: str, garmin_id: str | None = None,
-                signature: str | None = None, db: Session = Depends(get_db)):
+                signature: str | None = None, db: Session = Depends(get_user_db)):
     """Demon zglasza wyslanie (albo usuniecie - bez garmin_id) sesji na zegarku."""
     from ..services.plan_push import mark_pushed
     w = mark_pushed(db, session_id, garmin_id, signature)
@@ -361,7 +359,7 @@ def plan_pushed(session_id: str, garmin_id: str | None = None,
 
 
 @router.post("/metrics/clear-predictions")
-def clear_predictions(keep_today: bool = True, db: Session = Depends(get_db)):
+def clear_predictions(keep_today: bool = True, db: Session = Depends(get_user_db)):
     """
     Czysci prognozy Garmina zapisane wstecz. Przydatne po pierwszym syncu,
     ktory wpisal biezaca prognoze do kazdego dnia historii.
@@ -384,7 +382,7 @@ def clear_predictions(keep_today: bool = True, db: Session = Depends(get_db)):
 
 @router.post("/plan/move")
 def plan_move(from_date: date, to_date: date, title: str | None = None,
-              db: Session = Depends(get_db)):
+              db: Session = Depends(get_user_db)):
     """
     Przenosi zaplanowana sesje na inny dzien. Bez `title` przenosi wszystkie
     sesje z danego dnia. Przydatne przy zmianach w grafiku pracy.
@@ -403,7 +401,7 @@ def plan_move(from_date: date, to_date: date, title: str | None = None,
 
 
 @router.post("/plan/swap")
-def plan_swap(date_a: date, date_b: date, db: Session = Depends(get_db)):
+def plan_swap(date_a: date, date_b: date, db: Session = Depends(get_user_db)):
     """Zamienia miejscami wszystkie zaplanowane sesje z dwoch dni."""
     a = db.execute(select(Workout).where(Workout.date == date_a,
                                          Workout.planned.is_(True))).scalars().all()
@@ -443,7 +441,7 @@ def exercises_load(selected: list[dict]):
 
 
 @router.get("/custom-workouts", response_model=list[CustomWorkoutOut])
-def custom_list(db: Session = Depends(get_db)):
+def custom_list(db: Session = Depends(get_user_db)):
     rows = db.execute(
         select(CustomWorkout).order_by(CustomWorkout.created_at.desc())
     ).scalars().all()
@@ -459,7 +457,7 @@ def custom_list(db: Session = Depends(get_db)):
 
 
 @router.post("/custom-workouts", response_model=CustomWorkoutOut)
-def custom_create(payload: CustomWorkoutIn, db: Session = Depends(get_db)):
+def custom_create(payload: CustomWorkoutIn, db: Session = Depends(get_user_db)):
     row = CustomWorkout(
         name=payload.name,
         sex=payload.sex,
@@ -478,7 +476,7 @@ def custom_create(payload: CustomWorkoutIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/custom-workouts/{workout_id}")
-def custom_delete(workout_id: str, db: Session = Depends(get_db)):
+def custom_delete(workout_id: str, db: Session = Depends(get_user_db)):
     row = db.get(CustomWorkout, workout_id)
     if row is None:
         raise HTTPException(404, "Nie znaleziono treningu")
@@ -488,7 +486,7 @@ def custom_delete(workout_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/custom-workouts/pending")
-def custom_pending(db: Session = Depends(get_db)):
+def custom_pending(db: Session = Depends(get_user_db)):
     """
     Treningi zapisane w aplikacji, ktore nie zostaly jeszcze wyslane na zegarek.
     Odpytywane przez worker (garmin_push.py --custom) - dzieki temu dane
@@ -506,7 +504,7 @@ def custom_pending(db: Session = Depends(get_db)):
 
 @router.post("/custom-workouts/{workout_id}/pushed")
 def custom_mark_pushed(workout_id: str, garmin_id: str | None = None,
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_user_db)):
     """Worker zglasza, ze trening trafil na zegarek."""
     row = db.get(CustomWorkout, workout_id)
     if row is None:
@@ -521,9 +519,9 @@ def custom_mark_pushed(workout_id: str, garmin_id: str | None = None,
 # ---------- status synchronizacji ----------
 
 def _sync_row(db: Session) -> SyncState:
-    row = db.get(SyncState, 1)
+    row = db.execute(select(SyncState)).scalar_one_or_none()
     if row is None:
-        row = SyncState(id=1)
+        row = SyncState()
         db.add(row)
         db.commit()
         db.refresh(row)
@@ -531,7 +529,7 @@ def _sync_row(db: Session) -> SyncState:
 
 
 @router.get("/sync/status")
-def sync_status(db: Session = Depends(get_db)):
+def sync_status(db: Session = Depends(get_user_db)):
     """Kiedy ostatnio pobrano dane i czy synchronizacja wlasnie trwa."""
     r = _sync_row(db)
     now = utcnow()
@@ -577,7 +575,7 @@ def sync_status(db: Session = Depends(get_db)):
 @router.post("/sync/request")
 def sync_request(date_from: date | None = None, date_to: date | None = None,
                  only_missing: bool = False, skip_partial: bool = False,
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_user_db)):
     """
     Zglasza chec synchronizacji. Nie pobiera danych sam - tylko zostawia
     znacznik, ktory demon podejmuje przy najblizszym sprawdzeniu (w ciagu
@@ -603,7 +601,7 @@ def sync_request(date_from: date | None = None, date_to: date | None = None,
 
 @router.get("/sync/coverage")
 def sync_coverage(days: int = 120, date_from: date | None = None,
-                  date_to: date | None = None, db: Session = Depends(get_db)):
+                  date_to: date | None = None, db: Session = Depends(get_user_db)):
     """
     Ktore dni maja juz dane w bazie - zeby nie pobierac drugi raz tego samego.
     Metryki: "full", "partial", "stale" (pobrany przed koncem dnia), "none" -
@@ -637,7 +635,7 @@ def sync_coverage(days: int = 120, date_from: date | None = None,
 
 
 @router.get("/sync/gaps")
-def sync_gaps(db: Session = Depends(get_db)):
+def sync_gaps(db: Session = Depends(get_user_db)):
     """
     Dni do uzupelnienia od pierwszego dnia w bazie do wczoraj - do przycisku
     "Uzupelnij luki": bez metryk albo pobrane przed koncem dnia. Dni niepelne
@@ -665,7 +663,7 @@ def sync_gaps(db: Session = Depends(get_db)):
 
 
 @router.get("/sync/log")
-def sync_log(db: Session = Depends(get_db)):
+def sync_log(db: Session = Depends(get_user_db)):
     """Log biezacego albo ostatniego przebiegu synchronizacji."""
     r = _sync_row(db)
     return {"log": r.last_log or "", "running": r.running_since is not None,
@@ -677,7 +675,7 @@ SYNC_LOG_MAX = 60_000   # znakow; trzymamy ogon, pelna historia jest w plikach d
 
 
 @router.post("/sync/log")
-def sync_log_append(lines: str = Body(..., embed=True), db: Session = Depends(get_db)):
+def sync_log_append(lines: str = Body(..., embed=True), db: Session = Depends(get_user_db)):
     """Demon dosyla tu kolejne linie logu w trakcie przebiegu."""
     r = _sync_row(db)
     r.last_log = ((r.last_log or "") + lines)[-SYNC_LOG_MAX:]
@@ -690,7 +688,7 @@ def sync_report(status: str, message: str | None = None,
                 metrics_days: int | None = None, activities: int | None = None,
                 running: bool = False, date_from: date | None = None,
                 date_to: date | None = None, job: str = "sync",
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_user_db)):
     """
     Demon zglasza tu przebieg synchronizacji (job=sync) albo wysylki planu
     na zegarek (job=push). Oba dziela "trwa" i log, ale maja osobne wyniki.

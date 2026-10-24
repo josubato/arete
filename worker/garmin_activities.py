@@ -11,7 +11,9 @@ Uzycie:
   python garmin_activities.py --days 30 --with-zones   # + strefy tetna (wolniejsze)
 
 Zapis idempotentny po garmin_activity_id - ponowne uruchomienie nie duplikuje.
+Aktywnosci z GPS dostaja trase (do feedu i mapy) - raz, przy pierwszym pobraniu.
 """
+import math
 import os
 import sys
 import time
@@ -19,6 +21,7 @@ from datetime import date, timedelta
 
 from api_client import api   # requests + token IAP w chmurze
 from dotenv import load_dotenv
+from garmin_auth import get_client   # tokeny konta z GARMINTOKENS
 
 try:
     from garminconnect import Garmin
@@ -28,7 +31,9 @@ except ImportError:
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 API_URL = os.getenv("ARETE_API_URL", "http://localhost:8000")
-TOKEN_DIR = os.path.expanduser("~/.garth")
+
+# tras pobieramy najwyzej tyle na przebieg - starsze dociagna kolejne
+MAX_ROUTES_PER_RUN = 40
 
 # mapowanie typow Garmina na nasze kategorie
 TYPE_MAP = {
@@ -47,21 +52,6 @@ TYPE_MAP = {
     "pilates": "mobility",
     "stretching": "mobility",
 }
-
-
-def get_client() -> Garmin:
-    email = os.getenv("GARMIN_EMAIL")
-    password = os.getenv("GARMIN_PASSWORD")
-    client = Garmin(email, password)
-    try:
-        client.login(TOKEN_DIR)
-        print("Zalogowano z cache tokenow")
-    except Exception:
-        print("Cache tokenow nieaktualny - logowanie haslem...")
-        client.login()
-        client.garth.dump(TOKEN_DIR)
-        print(f"Tokeny zapisane w {TOKEN_DIR}")
-    return client
 
 
 def map_type(garmin_type: str) -> str:
@@ -83,10 +73,14 @@ def parse_activity(a: dict) -> dict | None:
     payload = {
         "date": day,
         "type": map_type(type_key),
+        "activity_type": type_key[:40] or None,
         "garmin_activity_id": str(a.get("activityId")),
         "title": (a.get("activityName") or type_key or "Aktywnosc")[:200],
         "completed": True,
     }
+    gmt = a.get("startTimeGMT")
+    if gmt:
+        payload["start_time"] = gmt.replace(" ", "T") + "Z"
 
     if duration_s:
         payload["duration_min"] = int(round(duration_s / 60))
@@ -142,6 +136,60 @@ def parse_activity(a: dict) -> dict | None:
     return payload
 
 
+def has_gps(a: dict) -> bool:
+    return bool(a.get("hasPolyline") or a.get("startLatitude"))
+
+
+def _perp_m(p, a, b) -> float:
+    """Odleglosc punktu p od odcinka a-b w metrach (lokalnie plasko - wystarczy)."""
+    k = 111_320.0
+    cos = math.cos(math.radians(a[0]))
+    ax, ay = a[1] * k * cos, a[0] * k
+    bx, by = b[1] * k * cos, b[0] * k
+    px, py = p[1] * k * cos, p[0] * k
+    dx, dy = bx - ax, by - ay
+    if dx == dy == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def simplify(points: list, eps_m: float = 4.0, max_points: int = 600) -> list:
+    """Douglas-Peucker: kilka tysiecy punktow z zegarka -> kilkaset, ksztalt zostaje."""
+    if len(points) < 3:
+        return points
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        best, idx = 0.0, None
+        for k in range(i + 1, j):
+            d = _perp_m(points[k], points[i], points[j])
+            if d > best:
+                best, idx = d, k
+        if idx is not None and best > eps_m:
+            keep[idx] = True
+            stack += [(i, idx), (idx, j)]
+    out = [p for p, kept in zip(points, keep) if kept]
+    if len(out) > max_points:
+        return simplify(points, eps_m * 2, max_points)
+    return out
+
+
+def fetch_route(client: Garmin, activity_id: str) -> list | None:
+    """Trasa GPS aktywnosci jako [[lat, lon], ...] (uproszczona)."""
+    try:
+        details = client.get_activity_details(activity_id, maxchart=10, maxpoly=4000)
+    except Exception as e:
+        print(f"    [warn] trasa {activity_id}: {str(e)[:80]}")
+        return None
+    poly = ((details or {}).get("geoPolylineDTO") or {}).get("polyline") or []
+    pts = [[p["lat"], p["lon"]] for p in poly
+           if isinstance(p, dict) and p.get("lat") is not None and p.get("lon") is not None]
+    return simplify(pts) if len(pts) >= 2 else None
+
+
 def fetch_zones(client: Garmin, activity_id: str) -> dict | None:
     """Rozklad czasu w strefach tetna. Osobne zapytanie na aktywnosc - wolne."""
     try:
@@ -188,6 +236,11 @@ def main():
 
     saved, skipped, failed = 0, 0, []
     by_type: dict[str, int] = {}
+    try:
+        have_route = set(api.get(f"{API_URL}/api/workouts/route-ids", timeout=20).json())
+    except Exception:
+        have_route = set()
+    routes_left = MAX_ROUTES_PER_RUN
 
     for i, a in enumerate(activities, 1):
         payload = parse_activity(a)
@@ -212,6 +265,21 @@ def main():
         except Exception as e:
             failed.append(payload.get("garmin_activity_id"))
             print(f"[{i}/{len(activities)}] BLAD {payload['date']}: {str(e)[:100]}")
+            continue
+
+        # trasa do feedu i mapy - jedno dodatkowe zapytanie, tylko gdy jej jeszcze nie mamy
+        gid = payload["garmin_activity_id"]
+        if has_gps(a) and gid not in have_route and routes_left > 0:
+            routes_left -= 1
+            pts = fetch_route(client, gid)
+            if pts:
+                try:
+                    api.put(f"{API_URL}/api/workouts/by-garmin/{gid}/route",
+                            json={"points": pts}, timeout=20).raise_for_status()
+                    print(f"    trasa: {len(pts)} punktow")
+                except Exception as e:
+                    print(f"    [warn] zapis trasy: {str(e)[:80]}")
+            time.sleep(1.0)
 
     print(f"\nZapisano {saved} aktywnosci.")
     if by_type:
