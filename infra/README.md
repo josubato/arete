@@ -1,7 +1,14 @@
 # Arete na GCP
 
 Projekt `kuba-2026`, region `europe-central2` (Warszawa). Kredyty: 1100 zł do **23.01.2027**.
-Budżet ustawiony na 300 zł/mies. z mailami przy 50 / 80 / 100% i prognozie przekroczenia.
+Dwa budżety (`infra/scripts/budgets.sh`), liczone brutto, żeby było widać, ile kredytów schodzi:
+
+- `arete-miesiac`: 300 zł/mies., maile przy 50 / 80 / 95% i przy prognozie przekroczenia.
+- `arete-kredyty`: 1100 zł za okres 24.10.2026–23.01.2027, maile przy 50 / 80 / 95%.
+  - **Wyłącznik awaryjny przy 98%.** Funkcja `arete-killswitch` odpina billing od projektu i wszystko, co kosztuje, natychmiast staje.
+  - **Odwracalne:** `gcloud billing projects link` i `terraform apply` przywracają całość.
+  - **Eksport tylko przed progiem.** Bez billingu nie da się wyeksportować bazy, więc przy mailu o 95% zrób `migrate-db.sh export`.
+  - **Opóźnienie.** Dane o kosztach spływają z kilkugodzinnym opóźnieniem, stąd próg 98%, a nie 100%.
 
 ## Architektura
 
@@ -66,18 +73,35 @@ Za trzy miesiące wychodzi około 700 zł, więc z 1100 zł zostaje zapas.
 ### 1. Bootstrap (zrobione 24.10)
 
 ```bash
-PROJECT=kuba-2026 BILLING=<id konta> BUDGET_PLN=300 ./infra/scripts/bootstrap.sh
+PROJECT=kuba-2026 BILLING=<id konta> ./infra/scripts/bootstrap.sh
+```
+
+Budżety i wyłącznik zakładasz po pierwszym `terraform apply`, bo wymagają tematu Pub/Sub:
+
+```bash
+PROJECT=kuba-2026 BILLING=<id konta> ./infra/scripts/budgets.sh
 ```
 
 ### 2. Klient OAuth dla IAP (ręcznie w konsoli, raz)
 
 Projekt nie ma organizacji, więc IAP potrzebuje własnego klienta OAuth:
 
-1. Konsola → **Google Auth Platform → Branding**: nazwa „Arete”, Twój mail, typ odbiorców **External**. Na ekranie **Audience** dodaj siebie jako *test user*.
-2. **Clients → Create client → Web application**, nazwa `arete-iap`.
-3. Po utworzeniu wróć do klienta i dodaj *Authorized redirect URI*:
+U góry konsoli wybierz projekt **Arete (kuba-2026)**, nie „My First Project”.
+
+1. **Google Auth Platform → Pomoc w zakresie marki (Branding)**: nazwa „Arete”, Twój mail, odbiorcy **Zewnętrzni**.
+2. **Odbiorcy**: dodaj swój mail jako *użytkownika testowego*. To ten sam mail, który wpisujesz w `iap_members`.
+3. **Klienci → Utwórz klienta → Aplikacja internetowa**, nazwa `arete-iap`. Dostaniesz:
+   - **identyfikator klienta** (`…apps.googleusercontent.com`);
+   - **tajny klucz** (`GOCSPX-…`).
+4. W tym kliencie dodaj *Autoryzowany identyfikator URI przekierowania*. W miejsce `<CLIENT_ID>` wstaw **identyfikator klienta** (nie tajny klucz, bez nawiasów `<>`):
    `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect`
-4. Wpisz client ID i secret do `infra/terraform/terraform.tfvars` (jest w `.gitignore`), według `terraform.tfvars.example`.
+5. Wpisz wartości do `infra/terraform/terraform.tfvars` (jest w `.gitignore`). Plik ma zawierać tylko te 4 linie:
+   ```hcl
+   project_id              = "kuba-2026"
+   iap_members             = ["user:twoj-mail@gmail.com"]
+   iap_oauth_client_id     = "1234-abcd.apps.googleusercontent.com"
+   iap_oauth_client_secret = "GOCSPX-..."
+   ```
 
 ### 3. Fundament
 
@@ -106,7 +130,8 @@ Import bazy rób przed pierwszym startem API. API przy starcie samo zakłada tab
 packer init infra/packer
 packer build -var project_id=kuba-2026 -var service=api -var image_tag=<tag> infra/packer
 # ... web, worker, monitoring (na Windowsie dodaj: -var iap_ext=.cmd -var iap_hashbang=)
-terraform apply        # deploy = true: MIG-i, load balancer, IAP
+terraform apply        # deploy = true: MIG-i, load balancer, IAP, wyłącznik
+./infra/scripts/budgets.sh
 ```
 
 Certyfikat HTTPS wystawia się 15–60 minut po pierwszym `apply`.
