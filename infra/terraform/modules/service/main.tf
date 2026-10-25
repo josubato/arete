@@ -4,6 +4,8 @@
 
 locals {
   stateful = var.data_disk_gb > 0
+  # arete-prod-web, arete-prod-api... - maszyny dostaja jeszcze losowa koncowke
+  prefix = "arete-${var.stage}-${var.name}"
   metadata = {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
@@ -14,7 +16,7 @@ locals {
 }
 
 resource "google_compute_instance_template" "this" {
-  name_prefix  = "arete-${var.name}-"
+  name_prefix  = "${local.prefix}-"
   machine_type = var.machine_type
   tags         = concat(["arete"], var.tags)
   metadata     = local.metadata
@@ -86,9 +88,9 @@ resource "google_compute_health_check" "this" {
 }
 
 resource "google_compute_instance_group_manager" "this" {
-  name               = "arete-${var.name}"
+  name               = local.prefix
   zone               = var.zone
-  base_instance_name = "arete-${var.name}"
+  base_instance_name = local.prefix
   target_size        = var.max_size > var.min_size ? null : var.min_size
 
   version {
@@ -131,12 +133,24 @@ resource "google_compute_instance_group_manager" "this" {
     max_unavailable_fixed          = local.stateful ? 1 : 0
   }
 
-  wait_for_instances = false
+  # zmiana nazwy grupy = nowa grupa obok starej; load balancer przechodzi na
+  # nia dopiero, gdy maszyny sa zdrowe (STABLE), a stara znika na koncu
+  wait_for_instances        = true
+  wait_for_instances_status = "STABLE"
+
+  timeouts {
+    create = "25m"
+    update = "25m"
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "google_compute_autoscaler" "this" {
   count  = var.max_size > var.min_size ? 1 : 0
-  name   = "arete-${var.name}"
+  name   = local.prefix
   zone   = var.zone
   target = google_compute_instance_group_manager.this.id
 

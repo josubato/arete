@@ -149,9 +149,9 @@ testy ─► obrazy kontenerów (tylko zmienione usługi) ─► Packer ─► t
 | Co | Komenda |
 |---|---|
 | Hasło admina Grafany | `gcloud secrets versions access latest --secret=arete-grafana-admin-password` |
-| SSH na maszynę | `gcloud compute ssh arete-api-xxxx --zone europe-central2-a --tunnel-through-iap` |
+| SSH na maszynę | `gcloud compute ssh arete-prod-api-xxxx --zone europe-central2-a --tunnel-through-iap` |
 | Logi kontenerów | Konsola → Logging, filtr `resource.type="gce_instance"`, albo na maszynie `docker compose -f /opt/arete/compose.yml logs -f` |
-| UI Prometheusa | `gcloud compute ssh arete-monitoring-xxxx --tunnel-through-iap -- -L 9090:localhost:9090`, potem http://localhost:9090 |
+| UI Prometheusa | `gcloud compute ssh arete-prod-monitoring-xxxx --tunnel-through-iap -- -L 9090:localhost:9090`, potem http://localhost:9090 |
 | Rollback | `gcloud compute images deprecate <najnowszy> --state=DEPRECATED`, potem `terraform apply` (rodzina wskaże poprzedni obraz) |
 | Ponowne podpięcie Garmina | W aplikacji: Ustawienia → Garmin (login + ewentualny kod MFA) |
 | Polecenia kont (create-owner itd.) | SSH na API: `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli --help` |

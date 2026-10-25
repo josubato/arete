@@ -149,14 +149,21 @@ body { font-feature-settings: "tnum" 1; transition: background-color 200ms ease,
 @keyframes draw { to { stroke-dashoffset: 0; } }
 
 /* slupki rosnace od dolu */
-.grow { transform: scaleY(0); transform-origin: bottom; }
-.in .grow { animation: grow 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-@keyframes grow { to { transform: scaleY(1); } }
+.rise { transform: scaleY(0); transform-origin: bottom; }
+.in .rise { animation: rise 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes rise { to { transform: scaleY(1); } }
 
 /* paski normy wypelniane od lewej */
 .fill-x { transform: scaleX(0); transform-origin: left; }
 .in .fill-x { animation: fill-x 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 @keyframes fill-x { to { transform: scaleX(1); } }
+
+/* hero: trening leci z aplikacji na zegarek (app/WatchDemo.tsx) */
+.watch-fly { left: 58%; top: 84%; animation: watch-fly 900ms cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+@keyframes watch-fly {
+  45%  { top: 18%; transform: scale(1.2); }
+  100% { left: calc(100% - 80px); top: 50%; transform: scale(0.3); opacity: 0.3; }
+}
 
 /* tasma z liczbami jak na mecie */
 .marquee { display: flex; width: max-content; animation: marquee 38s linear infinite; }
@@ -212,10 +219,11 @@ body { font-feature-settings: "tnum" 1; transition: background-color 200ms ease,
 
 @media (prefers-reduced-motion: reduce) {
   .meander, .marquee { animation: none; }
+  .watch-fly { display: none; }
   .tile, .pop-in, .verdict-in, .flap, .kudos-pop, .kudos-ring, .count-roll, .float-up, .big-burst {
     animation: none; opacity: 1; transform: none;
   }
   .reveal { opacity: 1; transform: none; transition: none; }
   .draw { stroke-dashoffset: 0; animation: none !important; }
-  .grow, .fill-x { transform: none; animation: none !important; }
+  .rise, .fill-x { transform: none; animation: none !important; }
 }

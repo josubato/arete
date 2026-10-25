@@ -7,10 +7,12 @@ import { CountUp, Reveal, useInView } from "@/components/motion";
 import { Avatar } from "@/components/social";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { C } from "@/components/ui";
+import { WatchDemo } from "./WatchDemo";
 
 /* ================= dane pokazowe ================= */
 
-const VERDICTS = ["Siłownia", "Spokojny bieg", "Interwały", "Regeneracja", "Długi bieg"];
+// "Trening na ..." - cel w naglowku, ten sam trening na karcie obok (WatchDemo)
+const GOALS = ["siłownię", "10 km", "półmaraton"];
 
 const TICKER = [
   "HRV 82 ms", "RHR 48 bpm", "Sen 7:24 h", "VO2max 52,1", "Body Battery 86", "10 km 47:12",
@@ -46,28 +48,6 @@ function useCycle(n: number, ms: number) {
   return i;
 }
 
-function RangeBar({ label, value, unit, pos, lo, w, avg, note, tone = "rgb(var(--range))" }: {
-  label: string; value: string; unit: string; pos: number; lo: number; w: number; avg: number; note: string; tone?: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex justify-between items-baseline gap-3">
-        <span className="font-semibold">{label}</span>
-        <span className="font-display text-[34px] leading-none" style={{ fontStretch: "75%" }}>
-          {value} <span className="text-base font-medium">{unit}</span>
-        </span>
-      </div>
-      <div className="relative h-2.5 bg-track rounded-sm">
-        <div className="absolute top-0 bottom-0 fill-x rounded-sm" style={{ left: `${lo}%`, width: `${w}%`, background: tone }} />
-        <div className="absolute -top-[3px] w-0.5 h-4 bg-muted" style={{ left: `${avg}%` }} />
-        <div className="absolute -top-0.5 w-3.5 h-3.5 rounded-full bg-ink border-2 border-paper transition-[left] duration-1000 ease-out"
-             style={{ left: `calc(${pos}% - 7px)` }} />
-      </div>
-      <p className="text-[13px] text-muted">{note}</p>
-    </div>
-  );
-}
-
 function linePath(vs: number[], w: number, h: number, min: number, max: number) {
   return vs.map((v, i) => `${i ? "L" : "M"}${((i / (vs.length - 1)) * w).toFixed(1)},${(h - ((v - min) / (max - min)) * h).toFixed(1)}`).join("");
 }
@@ -98,45 +78,27 @@ function Header() {
 }
 
 function Hero() {
-  const i = useCycle(VERDICTS.length, 2400);
-  const [ref, inView] = useInView<HTMLDivElement>(0.1);
-  const tick = useCycle(4, 2400);
-  const hrv = [82, 79, 85, 88][tick];
-  const rhr = [48, 49, 47, 48][tick];
+  const i = useCycle(GOALS.length, 6500);
   return (
-    <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20 pb-16 grid lg:grid-cols-[1.4fr_1fr] gap-12 items-end">
+    <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20 pb-16 grid lg:grid-cols-[1.25fr_1fr] gap-12 items-center">
       <div>
-        <p className="label">Trener z Twojego zegarka · Garmin</p>
-        <h1 className="display-xl mt-4 text-[clamp(64px,11vw,156px)]">
-          Dziś:<br />
+        <p className="label">Twój trener w zegarku · Garmin</p>
+        <h1 className="display-xl mt-4 text-[clamp(60px,10vw,144px)]">
+          Trening na<br />
           <span className="text-accent inline-block min-h-[1em]" aria-live="polite">
-            <span key={i} className="flap">{VERDICTS[i]}</span>
+            <span key={i} className="flap">{GOALS[i]}</span>
           </span>
         </h1>
-        <p className="mt-8 text-xl sm:text-2xl max-w-[34ch] leading-snug">
-          Zegarek mierzy całą noc. Arete czyta HRV, sen i tętno, porównuje z <b>Twoją</b> normą
-          i rano mówi jedno: co dziś trenować.
+        <p className="mt-8 text-xl sm:text-2xl max-w-[36ch] leading-snug">
+          Ułożony pod Ciebie - siłownia i bieganie w jednym planie. Jednym kliknięciem
+          lądują na Twoim zegarku, a po słabszej nocy plan sam się dopasuje.
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
-          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-7">Załóż konto →</Link>
-          <a href="#metryki" className="btn btn-ghost text-lg !min-h-[56px] !px-7">Zobacz metryki</a>
+          <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-7">Ułóż swój trening →</Link>
+          <a href="#jak" className="btn btn-ghost text-lg !min-h-[56px] !px-7">Jak to działa</a>
         </div>
       </div>
-
-      <div ref={ref} className={`border-2 border-ink bg-card p-6 shadow-[10px_10px_0_rgb(var(--shadow))] ${inView ? "in" : ""}`}>
-        <div className="flex justify-between">
-          <p className="label">Dlaczego</p>
-          <p className="label flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-go animate-pulse" />na żywo</p>
-        </div>
-        <div className="mt-6 flex flex-col gap-7">
-          <RangeBar label="HRV nocne" value={String(hrv)} unit="ms" pos={((hrv - 50) / 60) * 100} lo={22} w={62} avg={55}
-                    note="Norma 63–100 · średnia 7 dni 83" />
-          <RangeBar label="Tętno spoczynkowe" value={String(rhr)} unit="bpm" pos={((rhr - 40) / 20) * 100} lo={75} w={25} avg={38}
-                    note="Flaga od +7 względem średniej" tone="rgb(var(--range-warn))" />
-          <RangeBar label="Sen" value="7:24" unit="h · 86 pkt" pos={82} lo={0} w={55} avg={78}
-                    note="Cel 7 h · Body Battery rano 86" tone="rgb(var(--range-warn))" />
-        </div>
-      </div>
+      <WatchDemo index={i} />
     </section>
   );
 }
@@ -158,14 +120,14 @@ function Ticker() {
 
 function HowItWorks() {
   const steps = [
-    ["01", "Podepnij Garmina", "Raz, w ustawieniach konta. Hasło wymieniamy na tokeny i zapominamy. Dane spływają rano i wieczorem."],
-    ["02", "Arete poznaje Twoją normę", "Z 60 nocy liczy, jakie HRV, tętno i sen są normalne dla Ciebie - nie dla „przeciętnego biegacza”."],
-    ["03", "Rano jedna decyzja", "Werdykt na dziś, kalorie i makro, a trening leci od razu na zegarek. Zła noc? Plan schodzi o poziom niżej."],
+    ["01", "Powiedz, czego chcesz", "Siłownia, pierwsze 10 km, półmaraton albo redukcja. Ile dni w tygodniu masz i na co uważać."],
+    ["02", "Dostajesz plan albo układasz sam", "Siłownia i bieganie w jednym planie. W Kreatorze dobierasz ćwiczenia i od razu widzisz, które mięśnie pracują."],
+    ["03", "Wysyłasz na zegarek", "Jednym kliknięciem. Zegarek prowadzi przez serie i tempa, a po słabej nocy plan schodzi o poziom niżej."],
   ];
   return (
     <section id="jak" className="max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-28 scroll-mt-16">
       <Reveal><p className="label">Jak to działa</p></Reveal>
-      <Reveal><h2 className="display-xl text-[clamp(48px,7vw,96px)] mt-3 max-w-4xl">Mniej wykresów. Więcej decyzji.</h2></Reveal>
+      <Reveal><h2 className="display-xl text-[clamp(48px,7vw,96px)] mt-3 max-w-4xl">Skrojone pod Ciebie. Na nadgarstku.</h2></Reveal>
       <div className="grid md:grid-cols-3 gap-10 mt-14">
         {steps.map(([n, t, d], i) => (
           <Reveal key={n} delay={i * 140} className="border-t-[3px] border-ink pt-5">
@@ -178,8 +140,6 @@ function HowItWorks() {
     </section>
   );
 }
-
-/* ---------- metryki: zakladki z animowanymi wykresami ---------- */
 
 function HrvChart() {
   const w = 560, h = 200, min = 50, max = 105;
@@ -198,11 +158,11 @@ function HrvChart() {
 
 function SleepChart() {
   return (
-    <div className="h-[220px] flex items-end gap-2 border-b-2 border-ink" role="img" aria-label="Sen z 14 nocy, jedna nocka po zmianie">
+    <div className="h-[220px] flex items-end gap-2 border-b-2 border-ink" role="img" aria-label="Sen z 14 nocy, jedna z nich krótka">
       {SLEEP.map((s, i) => (
         <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
           <span className="font-mono text-[10px] text-muted hidden sm:block">{s.toFixed(1).replace(".", ",")}</span>
-          <div className="w-full grow" style={{ height: `${(s / 9) * 100}%`, background: s < 5 ? C.accent : C.neutral,
+          <div className="w-full rise" style={{ height: `${(s / 9) * 100}%`, background: s < 5 ? C.accent : C.neutral,
                                                     animationDelay: `${i * 45}ms` }} />
         </div>
       ))}
@@ -245,8 +205,8 @@ function RaceChart() {
 const TABS = [
   { id: "hrv", label: "HRV", title: "Zmienność rytmu serca", says: "Jak bardzo odpoczął układ nerwowy. Liczy się Twoja norma, nie cudza.",
     does: "Spadek o ponad 25% od średniej z 7 dni zamienia interwały w spokojny bieg albo regenerację.", Chart: HrvChart },
-  { id: "sen", label: "Sen", title: "Sen i nocki", says: "Długość, fazy, ocena - i to, czy poprzedniego dnia była nocna zmiana.",
-    does: "Po nocce mniej niż 5 h snu nie ma mocnego treningu. Nawet jeśli plan mówi co innego.", Chart: SleepChart },
+  { id: "sen", label: "Sen", title: "Sen to połowa formy", says: "Długość, fazy i ocena snu. To w nocy organizm robi postęp z treningu.",
+    does: "Po krótkiej nocy mocny trening zamienia się w lżejszy - bez wyrzutów sumienia, bez cofania formy.", Chart: SleepChart },
   { id: "forma", label: "Forma", title: "Kondycja kontra zmęczenie", says: "Obciążenie z 42 dni (kondycja) i z 7 dni (zmęczenie) - jak w pro peletonie.",
     does: "Pilnuje, żeby tydzień nie rósł za szybko i podpowiada, kiedy odpuścić przed startem.", Chart: LoadChart },
   { id: "prognoza", label: "Prognoza", title: "Na ile Cię stać", says: "Czas na 5 km, 10 km, półmaraton i maraton z Twoich biegów i tętna.",
@@ -353,11 +313,10 @@ function Friends() {
         <Reveal><h2 className="display-xl text-[clamp(48px,7vw,96px)] mt-3">Trenuj sam. Ciesz się razem.</h2></Reveal>
         <Reveal delay={100}>
           <ul className="mt-8 flex flex-col gap-4 text-lg">
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Wszyscy widzą tylko skrót: sport, czas, dystans, kalorie.</li>
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Mapy, tętno i metryki - dopiero obserwującym, których zaakceptujesz.</li>
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Tygodniowy ranking: kroki, kalorie i kilometry na nogach.</li>
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Mapa trasy bez początku i końca - nikt nie trafi pod Twój dom.</li>
-            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Brawa i komentarze pod biegiem, rowerem, spacerem.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Obserwuj znajomych i zobacz, jak trenują.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Kibicujcie sobie i umawiajcie się na wspólne treningi.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Rywalizuj w tygodniowym rankingu kroków i kilometrów.</li>
+            <li className="flex gap-3"><span className="text-accent font-bold">→</span>Ty decydujesz, co widzą inni - reszta zostaje u Ciebie.</li>
           </ul>
         </Reveal>
       </div>
@@ -392,27 +351,24 @@ function Friends() {
 
 function Privacy() {
   const items = [
-    ["TLS + HSTS", "Każde zapytanie szyfrowane. Przeglądarka nie zgodzi się na wersję bez kłódki."],
-    ["Argon2id", "Z hasła zostaje tylko skrót. Nikt go nie odczyta - nawet my."],
-    ["AES-256-GCM", "E-mail i tokeny Garmina szyfrowane, zanim dotkną bazy."],
-    ["Zero haseł Garmina", "Wymieniamy je na tokeny i zapominamy w tej samej sekundzie."],
-    ["Izolacja w bazie", "PostgreSQL sam odcina cudze wiersze. Błąd w kodzie nie pokaże Ci cudzego snu."],
-    ["Jeden przycisk", "Usuń konto i wszystko znika. Od razu, na zawsze."],
+    ["Nie sprzedajemy danych", "Żadnych reklam i śledzenia. Twoje dane służą tylko Tobie."],
+    ["Ty decydujesz, kto co widzi", "Znajomi widzą tylko to, na co pozwolisz. Okolice domu znikają z map."],
+    ["Usuwasz wszystko jednym kliknięciem", "Konto i wszystkie dane znikają od razu i na zawsze."],
   ];
   return (
     <section id="prywatnosc" className="bg-ink text-paper scroll-mt-16">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-28">
         <Reveal><p className="label !text-paper/60">Prywatność</p></Reveal>
         <Reveal><h2 className="display-xl text-[clamp(48px,7vw,96px)] mt-3 max-w-4xl">Twoje tętno to nie nasz towar.</h2></Reveal>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-10 mt-14">
+        <div className="grid md:grid-cols-3 gap-x-10 gap-y-10 mt-14">
           {items.map(([t, d], i) => (
-            <Reveal key={t} delay={(i % 3) * 120} className="border-t-2 border-paper/30 pt-4">
+            <Reveal key={t} delay={i * 120} className="border-t-2 border-paper/30 pt-4">
               <p className="font-display text-3xl text-accent" style={{ fontStretch: "70%" }}>{t}</p>
               <p className="mt-2 text-paper/80 text-[17px] leading-relaxed">{d}</p>
             </Reveal>
           ))}
         </div>
-        <Reveal><Link href="/prywatnosc" className="inline-block mt-12 underline">Szczegóły: jak chronimy dane →</Link></Reveal>
+        <Reveal><Link href="/prywatnosc" className="inline-block mt-12 underline">Szczegóły dla dociekliwych →</Link></Reveal>
       </div>
     </section>
   );
@@ -425,7 +381,7 @@ function FinalCta() {
         <p className="display-xl text-[clamp(72px,14vw,200px)]">Na start<span className="text-accent">.</span></p>
       </Reveal>
       <Reveal delay={120}>
-        <p className="mt-6 text-xl max-w-xl mx-auto">Konto założysz w minutę. Podepnij zegarek i zobacz, co mówią Twoje noce.</p>
+        <p className="mt-6 text-xl max-w-xl mx-auto">Konto założysz w minutę. Podepnij zegarek i wyślij na niego pierwszy trening jeszcze dziś.</p>
         <div className="mt-10 flex flex-wrap justify-center gap-3">
           <Link href="/rejestracja" className="btn btn-primary text-lg !min-h-[56px] !px-8">Załóż konto →</Link>
           <Link href="/logowanie" className="btn btn-ghost text-lg !min-h-[56px] !px-8">Mam konto</Link>

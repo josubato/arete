@@ -101,3 +101,9 @@ variable "smtp" {
     from = "Arete <no-reply@aarete.pl>"
   }
 }
+
+variable "stage" {
+  description = "Nazwa srodowiska w nazwach maszyn (prod; dev - gdy powstanie osobne srodowisko)."
+  type        = string
+  default     = "prod"
+}

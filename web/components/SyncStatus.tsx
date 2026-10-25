@@ -47,14 +47,16 @@ const isoLocal = (d: Date) => d.toLocaleDateString("sv-SE");
 const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return isoLocal(d); };
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
-function ago(min: number | null): string {
-  if (min === null) return "nigdy";
-  if (min < 2) return "przed chwilą";
-  if (min < 60) return `${min} min temu`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} godz. temu`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? "wczoraj" : `${d} dni temu`;
+/** "dziś, 14:32" / "wczoraj, 21:30" / "24.10, 21:30" - kiedy ostatnio pobrano dane */
+function when(iso: string | null): string {
+  if (!iso) return "jeszcze nigdy";
+  const d = new Date(iso);
+  if (Date.now() - d.getTime() < 2 * 60000) return "przed chwilą";
+  const time = d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  const day = isoLocal(d);
+  if (day === daysAgo(0)) return `dziś, ${time}`;
+  if (day === daysAgo(1)) return `wczoraj, ${time}`;
+  return `${short(day)}, ${time}`;
 }
 
 const CELL: Record<Day["metrics"], string> = {
@@ -165,8 +167,12 @@ export function SyncStatus() {
 
   if (!s) return null;
 
-  const stale = s.age_minutes !== null && s.age_minutes > 60 * 20;
   const failed = s.last_status === "failed";
+  // ostatnie pobranie: takze czesciowe (np. jeden dzien bez snu) - liczy sie,
+  // kiedy dane faktycznie splynely; nieudane - wtedy ostatnie udane
+  const lastFetch = failed ? s.last_ok_at : s.last_run_at ?? s.last_ok_at;
+  const fetchAgeMin = lastFetch ? (Date.now() - new Date(lastFetch).getTime()) / 60000 : null;
+  const stale = fetchAgeMin !== null && fetchAgeMin > 60 * 20;
   const dot = active ? C.accent : failed ? C.halt : stale ? C.accent : C.go;
 
   // zgloszenie wisi, a demon go nie podjal - prawie na pewno nie dziala
@@ -189,7 +195,8 @@ export function SyncStatus() {
               ? <>Synchronizacja w toku{s.run_from && ` (${short(s.run_from)}–${short(s.run_to ?? s.run_from)})`}…</>
               : s.requested
                 ? demonSilent ? "Zgłoszenie czeka — demon synchronizacji nie odpowiada" : "Czeka na demona synchronizacji…"
-                : <>Dane zaktualizowane <span className="text-ink">{ago(s.age_minutes)}</span></>}
+                : <>Dane zaktualizowane <span className="text-ink">{when(lastFetch)}</span>
+                    {s.last_status === "partial" && <span> (część danych)</span>}</>}
           </span>
           {failed && !active && s.last_message && (
             <span className="text-xs truncate hidden sm:inline" style={{ color: C.halt }}>

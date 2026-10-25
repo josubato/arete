@@ -12,9 +12,9 @@ type Row = { rank: number; user: PublicUser; value: number; me: boolean };
 type Board = { metric: string; from: string; to: string; items: Row[]; me: Row | null; participants: number };
 
 const METRICS = [
-  { id: "steps", label: "Kroki", unit: "", digits: 0, hint: "Suma kroków z zegarka od poniedziałku." },
-  { id: "kcal", label: "Kalorie aktywne", unit: "kcal", digits: 0, hint: "Spalone ponad spoczynkowe - ruch, nie metabolizm." },
-  { id: "foot_km", label: "Dystans na nogach", unit: "km", digits: 1,
+  { id: "steps", label: "Kroki", short: "Kroki", unit: "", digits: 0, hint: "Suma kroków z zegarka od poniedziałku." },
+  { id: "kcal", label: "Kalorie aktywne", short: "Kalorie", unit: "kcal", digits: 0, hint: "Spalone ponad spoczynkowe - ruch, nie metabolizm." },
+  { id: "foot_km", label: "Dystans na nogach", short: "Km na nogach", unit: "km", digits: 1,
     hint: "Bieg, marsz, wędrówka, bieżnia. Rower, rolki i pływanie się nie liczą." },
 ] as const;
 
@@ -27,7 +27,7 @@ function Bars({ rows, digits, unit }: { rows: Row[]; digits: number; unit: strin
     <ol ref={ref} className={`flex flex-col ${inView ? "in" : ""}`}>
       {rows.map((r, i) => (
         <li key={r.user.username}
-            className={`grid grid-cols-[2.5rem_2.5rem_1fr_auto] sm:grid-cols-[3rem_2.75rem_12rem_1fr_auto] items-center gap-3 py-2.5 border-b border-line ${
+            className={`grid grid-cols-[2rem_2.25rem_minmax(0,1fr)_auto] sm:grid-cols-[3rem_2.75rem_12rem_1fr_auto] items-center gap-x-3 py-2.5 border-b border-line ${
               r.me ? "bg-accent/10 -mx-3 px-3" : ""}`}>
           <span className="font-display text-2xl text-muted" style={{ fontStretch: "70%" }}>{r.rank}</span>
           <Link href={`/u/${r.user.username}`}><Avatar user={r.user} size={36} /></Link>
@@ -66,14 +66,23 @@ export default function RankingPage() {
       <p className="label">Tydzień {range}</p>
       <h1 className="display-xl text-[72px] sm:text-[104px] mt-2">Ranking</h1>
 
-      <div className="flex flex-wrap items-center gap-2 mt-6" role="tablist" aria-label="Kategoria">
-        {METRICS.map((m) => (
-          <button key={m.id} role="tab" aria-selected={metric === m.id} onClick={() => setMetric(m.id)}
-                  className={`btn !min-h-[42px] ${metric === m.id ? "bg-ink text-paper" : "btn-ghost"}`}>{m.label}</button>
-        ))}
-        <div className="ml-auto flex gap-2">
-          <button className={`btn !min-h-[42px] ${week === -1 ? "bg-ink text-paper" : "btn-ghost"}`} onClick={() => setWeek(-1)}>Poprzedni</button>
-          <button className={`btn !min-h-[42px] ${week === 0 ? "bg-ink text-paper" : "btn-ghost"}`} onClick={() => setWeek(0)}>Ten tydzień</button>
+      {/* kategoria: segmenty na cala szerokosc, tydzien: osobny przelacznik */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mt-6">
+        <div className="grid grid-cols-3 border-2 border-ink sm:flex-1 sm:max-w-xl" role="tablist" aria-label="Kategoria">
+          {METRICS.map((m, i) => (
+            <button key={m.id} role="tab" aria-selected={metric === m.id} onClick={() => setMetric(m.id)}
+                    className={`min-h-[44px] px-2 text-sm sm:text-[15px] font-semibold leading-tight transition-colors ${
+                      i ? "border-l-2 border-ink" : ""} ${metric === m.id ? "bg-ink text-paper" : "hover:bg-track"}`}>
+              {m.short}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 border-2 border-ink sm:ml-auto sm:w-64" role="group" aria-label="Tydzień">
+          {([[-1, "Poprzedni"], [0, "Ten tydzień"]] as const).map(([wk, label], i) => (
+            <button key={wk} onClick={() => setWeek(wk)} aria-pressed={week === wk}
+                    className={`min-h-[44px] px-2 text-sm font-semibold ${i ? "border-l-2 border-ink" : ""} ${
+                      week === wk ? "bg-ink text-paper" : "hover:bg-track"}`}>{label}</button>
+          ))}
         </div>
       </div>
       <p className="text-sm text-muted mt-3">{M.hint}</p>

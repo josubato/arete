@@ -77,3 +77,9 @@ variable "data_disk_gb" {
   type        = number
   default     = 0
 }
+
+variable "stage" {
+  description = "Srodowisko w nazwach maszyn: arete-<stage>-<usluga>-xxxx (prod, dev)."
+  type        = string
+  default     = "prod"
+}

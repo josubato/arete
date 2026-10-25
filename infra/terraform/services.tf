@@ -18,6 +18,7 @@ module "api" {
   count  = var.deploy ? 1 : 0
 
   name            = "api"
+  stage           = var.stage
   zone            = var.zone
   subnetwork      = google_compute_subnetwork.main.id
   image           = data.google_compute_image.svc["api"].self_link
@@ -59,6 +60,7 @@ module "web" {
   count  = var.deploy ? 1 : 0
 
   name            = "web"
+  stage           = var.stage
   zone            = var.zone
   subnetwork      = google_compute_subnetwork.main.id
   image           = data.google_compute_image.svc["web"].self_link
@@ -80,6 +82,7 @@ module "worker" {
   count  = var.deploy ? 1 : 0
 
   name            = "worker"
+  stage           = var.stage
   zone            = var.zone
   subnetwork      = google_compute_subnetwork.main.id
   image           = data.google_compute_image.svc["worker"].self_link
@@ -109,6 +112,7 @@ module "monitoring" {
   count  = var.deploy ? 1 : 0
 
   name            = "monitoring"
+  stage           = var.stage
   zone            = var.zone
   subnetwork      = google_compute_subnetwork.main.id
   image           = data.google_compute_image.svc["monitoring"].self_link

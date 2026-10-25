@@ -193,7 +193,7 @@ jobs:
       - name: wait for MIGs
         run: |
           for mig in api web worker monitoring; do
-            gcloud compute instance-groups managed wait-until "arete-$mig" \
+            gcloud compute instance-groups managed wait-until "arete-prod-$mig" \
               --stable --zone="$ZONE" --timeout=900
           done
       # przez adres sslip.io - jego certyfikat jest zawsze aktywny, a certyfikat
