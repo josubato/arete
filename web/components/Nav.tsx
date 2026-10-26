@@ -13,6 +13,7 @@ const PRIMARY = [
   { href: "/feed", label: "Feed" },
   { href: "/ranking", label: "Ranking" },
   { href: "/plan", label: "Plan" },
+  { href: "/kalendarz", label: "Kalendarz" },
   { href: "/metryki", label: "Metryki" },
   { href: "/sen", label: "Sen" },
   { href: "/znajomi", label: "Znajomi" },
@@ -20,7 +21,6 @@ const PRIMARY = [
 const MORE = [
   { href: "/trening", label: "Kreator treningu" },
   { href: "/pomiary", label: "Pomiary" },
-  { href: "/kalendarz", label: "Kalendarz" },
   { href: "/slownik", label: "Słownik" },
 ];
 

@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { GarminConnect } from "./GarminConnect";
+import { Survey } from "./Survey";
 import { type Me, useSession } from "./session";
 
 /*
   Pierwsze logowanie: z jakiego zegarka korzystasz -> podpiecie danych.
   Dzis dziala tylko Garmin; reszta jest widoczna, ale zablokowana ("wkrotce").
+  Trzeci krok to ankieta (cele, dni, czego unikac) - z niej plan i kalorie.
+  Konta sprzed ankiety dostaja ja raz na sesje przegladarki, az ja wypelnia.
 */
 
 const WATCHES: { id: string; name: string; ready: boolean }[] = [
@@ -22,14 +25,22 @@ const WATCHES: { id: string; name: string; ready: boolean }[] = [
 
 export function Onboarding() {
   const { me, setMe, reload } = useSession();
-  const [step, setStep] = useState<"watch" | "connect">("watch");
+  const [step, setStep] = useState<"watch" | "connect" | "survey">("watch");
+  const [later, setLater] = useState(true);
 
   useEffect(() => {
-    if (me && !me.onboarded) document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
-  }, [me]);
+    try { setLater(sessionStorage.getItem(LATER_KEY) === "1"); } catch { setLater(false); }
+  }, []);
 
-  if (!me || me.onboarded) return null;
+  const surveyOnly = !!me && me.onboarded && !me.survey_done && !later;
+  const open = !!me && (!me.onboarded || surveyOnly);
+
+  useEffect(() => {
+    if (open) document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ""; };
+  }, [open]);
+
+  if (!me || !open) return null;
 
   const patch = async (body: Record<string, unknown>) => setMe(await api<Me>("/api/auth/me", { method: "PATCH", json: body }));
   const pick = async (id: string) => {
@@ -37,13 +48,28 @@ export function Onboarding() {
     setStep("connect");
   };
   const finish = () => patch({ onboarded: true });
+  const surveyLater = () => {
+    try { sessionStorage.setItem(LATER_KEY, "1"); } catch { /* prywatne okno */ }
+    setLater(true);
+  };
+
+  if (surveyOnly) {
+    return (
+      <Modal>
+        <div className="px-5 sm:px-8 pt-6 pb-8">
+          <p className="label">Nowość · 2 minuty</p>
+          <h2 id="onb-title" className="display-xl text-[44px] sm:text-[56px] mt-2">Ułożymy Ci plan</h2>
+          <p className="mt-2 mb-6">Powiedz, czego chcesz i ile masz czasu - Arete dobierze treningi i kalorie pod Ciebie.</p>
+          <Survey onSaved={() => reload()} onSkip={surveyLater} />
+        </div>
+      </Modal>
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
-         role="dialog" aria-modal="true" aria-labelledby="onb-title">
-      <div className="w-full max-w-2xl bg-paper border-2 border-ink shadow-[10px_10px_0_rgb(var(--shadow))] pop-in my-auto">
+    <Modal>
         <div className="flex items-center justify-between px-5 sm:px-8 pt-5">
-          <p className="label">Krok {step === "watch" ? 1 : 2} z 2</p>
+          <p className="label">Krok {step === "watch" ? 1 : step === "connect" ? 2 : 3} z 3</p>
           <button className="label hover:text-ink" onClick={finish}>Pomiń na razie</button>
         </div>
 
@@ -77,11 +103,30 @@ export function Onboarding() {
             <GarminConnect me={me} onLinked={() => { reload(); }} />
             <div className="flex justify-between items-center mt-8 border-t border-line pt-5">
               <button className="label hover:text-ink" onClick={() => setStep("watch")}>← zmień zegarek</button>
-              <button className="btn btn-ghost" onClick={finish}>{me.garmin ? "Gotowe →" : "Później"}</button>
+              <button className="btn btn-ghost" onClick={() => setStep("survey")}>{me.garmin ? "Dalej →" : "Później"}</button>
             </div>
           </div>
         )}
 
+        {step === "survey" && (
+          <div className="px-5 sm:px-8 pb-8">
+            <h2 id="onb-title" className="display-xl text-[44px] sm:text-[56px] mt-2">Twój cel</h2>
+            <p className="mt-2 mb-6">Dwie minuty - z tego Arete ułoży treningi i policzy kalorie.</p>
+            <Survey onSaved={async () => { await finish(); reload(); }} onSkip={finish} />
+          </div>
+        )}
+    </Modal>
+  );
+}
+
+const LATER_KEY = "arete:survey-later";
+
+function Modal({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-labelledby="onb-title">
+      <div className="w-full max-w-2xl bg-paper border-2 border-ink shadow-[10px_10px_0_rgb(var(--shadow))] pop-in my-auto">
+        {children}
       </div>
     </div>
   );

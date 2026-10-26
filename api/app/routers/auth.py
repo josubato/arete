@@ -19,7 +19,7 @@ from ..config import settings
 from ..crypto import decrypt, email_index, encrypt, new_token, normalize_email, token_hash
 from ..db import get_db
 from ..deps import COOKIE, Principal, check_origin, current_principal
-from ..models import AuthSession, AuthToken, GarminAccount, User
+from ..models import AuthSession, AuthToken, GarminAccount, TrainingSurvey, User
 from ..services.user_messages import garmin_error
 from ..security import (
     RESERVED, USERNAME_RE, client_ip, clear, failures, hash_password, hit, limit_or_429,
@@ -343,6 +343,8 @@ def _me(db: Session, user: User) -> dict:
         "watch": user.watch,
         "onboarded": user.onboarded_at is not None,
         "member_no": user.member_no,
+        "survey_done": db.execute(select(TrainingSurvey.user_id)
+                                  .where(TrainingSurvey.user_id == user.id)).first() is not None,
         "created_at": user.created_at.isoformat(),
         "garmin": ({"status": garmin.status, "linked_at": garmin.linked_at.isoformat(),
                     "error": garmin_error(garmin.last_error, user.role), "mode": garmin.mode}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { C, Footer, HelpTip, Meander, Tile } from "@/components/ui";
 import { SyncStatus, useOnSynced } from "@/components/SyncStatus";
@@ -14,7 +15,8 @@ type Recommendation = {
   workout_label: string;
   red_flags: string[];
   degraded_from: string | null;
-  targets: { kcal: number; protein_g: number; fat_g: number; carbs_g: number };
+  targets: { kcal: number; protein_g: number; fat_g: number; carbs_g: number } | null;
+  needs_survey: boolean;
 };
 
 type Metrics = {
@@ -121,12 +123,25 @@ export default function Dzis() {
                 </ul>
               )}
 
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted border-t border-line pt-4">
-                <span>Kalorie <b className="text-ink">{rec.targets.kcal}</b></span>
-                <span>Białko <b className="text-ink">{rec.targets.protein_g} g</b></span>
-                <span>Węglowodany <b className="text-ink">{rec.targets.carbs_g} g</b></span>
-                <span>Tłuszcz <b className="text-ink">{rec.targets.fat_g} g</b></span>
-              </div>
+              {rec.targets ? (
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted border-t border-line pt-4">
+                  <span>Kalorie <b className="text-ink">{rec.targets.kcal}</b></span>
+                  <span>Białko <b className="text-ink">{rec.targets.protein_g} g</b></span>
+                  <span>Węglowodany <b className="text-ink">{rec.targets.carbs_g} g</b></span>
+                  <span>Tłuszcz <b className="text-ink">{rec.targets.fat_g} g</b></span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm border-t border-line pt-4">
+                  <span className="text-muted">
+                    {rec.needs_survey
+                      ? "To plan ogólny. Wypełnij ankietę, a dobierzemy treningi i kalorie pod Ciebie."
+                      : "Dopisz w ankiecie wagę, wzrost i rok urodzenia, a policzymy kalorie."}
+                  </span>
+                  <Link href="/ustawienia#cele" className="btn btn-primary !min-h-[40px]">
+                    {rec.needs_survey ? "Wypełnij ankietę →" : "Uzupełnij →"}
+                  </Link>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-muted">Wczytuję plan…</p>

@@ -8,6 +8,7 @@ from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .routers.core import router
 from .routers.internal import router as internal_router
+from .routers.planner import router as planner_router
 from .routers.social import router as social_router
 
 
@@ -53,6 +54,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(social_router, prefix="/api")
 app.include_router(internal_router, prefix="/api")
+app.include_router(planner_router, prefix="/api")
 app.include_router(router, prefix="/api")
 
 # GET /metrics - ruch HTTP i stan synchronizacji dla Prometheusa

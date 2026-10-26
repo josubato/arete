@@ -59,8 +59,9 @@ class RecommendationOut(BaseModel):
     workout_label: str
     red_flags: list[str]
     degraded_from: str | None
-    targets: dict
+    targets: dict | None          # None: brak ankiety (waga, wzrost, wiek) - nie zgadujemy
     facts: dict
+    needs_survey: bool = False
 
 
 class WorkoutIn(BaseModel):

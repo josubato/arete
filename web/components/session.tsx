@@ -15,6 +15,7 @@ export type Me = {
   watch: string | null;
   onboarded: boolean;
   member_no: number | null;
+  survey_done: boolean;
   created_at: string;
   garmin: { status: "linked" | "error"; linked_at: string; error: string | null; mode: "full" | "personal" } | null;
 };

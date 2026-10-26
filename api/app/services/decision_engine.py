@@ -29,9 +29,9 @@ class WorkoutRequirement:
 
 
 REQUIREMENTS: dict[str, WorkoutRequirement] = {
-    "long_run":  WorkoutRequirement("Dlugi bieg Z2",        0.90, 50, 6.0, 60, priority=1),
-    "intensity": WorkoutRequirement("Interwaly / tempo",    0.95, 60, 7.0, 70, priority=2),
-    "strength":  WorkoutRequirement("Silownia",             0.90, 50, 6.0, 0,  priority=3),
+    "long_run":  WorkoutRequirement("Długi bieg Z2",        0.90, 50, 6.0, 60, priority=1),
+    "intensity": WorkoutRequirement("Interwały / tempo",    0.95, 60, 7.0, 70, priority=2),
+    "strength":  WorkoutRequirement("Siłownia",             0.90, 50, 6.0, 0,  priority=3),
     "easy_run":  WorkoutRequirement("Bieg luzny Z2",        0.85, 35, 5.0, 0,  priority=4),
     "mobility":  WorkoutRequirement("Mobility / regeneracja", 0.0,  0, 0.0, 0, priority=5),
 }
@@ -152,7 +152,7 @@ def decide(d: DecisionInput) -> Decision:
     )
     if not remaining:
         return Decision(rest_day=True, workout_key="mobility",
-                        workout_label="Tydzien zrealizowany - mobility albo pelny odpoczynek",
+                        workout_label="Tydzień zrealizowany - mobility albo pełny odpoczynek",
                         facts=facts)
 
     # Krok 3: pierwszy z priorytetu, ktory spelnia wymagania; inaczej degradacja
@@ -203,9 +203,12 @@ def build_input(db: Session, today: date, remaining: list[str]) -> DecisionInput
     )
 
 
-def remaining_basket(db: Session, today: date) -> list[str]:
-    """Prosty koszyk tygodnia (faza BASE). W v1.1 czytany z training_plans."""
-    basket = {"long_run": 1, "intensity": 1, "easy_run": 1, "strength": 2, "mobility": 1}
+DEFAULT_BASKET = {"long_run": 1, "intensity": 1, "easy_run": 1, "strength": 2, "mobility": 1}
+
+
+def remaining_basket(db: Session, today: date, basket: dict[str, int] | None = None) -> list[str]:
+    """Koszyk tygodnia minus to, co juz zrobione. Domyslny (faza BASE) albo z ankiety."""
+    basket = dict(basket or DEFAULT_BASKET)
 
     week_start = today - timedelta(days=today.weekday())
     done = db.execute(

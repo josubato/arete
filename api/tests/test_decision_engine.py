@@ -89,7 +89,7 @@ def test_low_untrusted_body_battery_is_ignored():
 def test_empty_basket_means_week_done():
     d = decide(make_input(remaining_this_week=[]))
     assert d.rest_day
-    assert "Tydzien zrealizowany" in d.workout_label
+    assert "Tydzień zrealizowany" in d.workout_label
 
 
 def test_skips_workout_whose_requirements_are_not_met():

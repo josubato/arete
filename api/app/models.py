@@ -503,3 +503,57 @@ class ActivityRoute(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True)
     points: Mapped[list] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrainingSurvey(Base):
+    """Ankieta na start: z niej koszyk tygodnia i kalorie dla kont bez wlasnego planu."""
+    __tablename__ = "training_survey"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 1))
+    height_cm: Mapped[int | None]
+    birth_year: Mapped[int | None]
+    sex: Mapped[str | None] = mapped_column(String(8))
+    goal: Mapped[str] = mapped_column(String(8))
+    gym_goal: Mapped[str | None] = mapped_column(String(16))
+    run_goal: Mapped[str | None] = mapped_column(String(16))
+    race_date: Mapped[date | None]
+    body_goal: Mapped[str] = mapped_column(String(8), default="keep")
+    target_weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 1))
+    level: Mapped[str] = mapped_column(String(12))
+    sessions_per_week: Mapped[int]
+    days: Mapped[list] = mapped_column(JSONB, default=list)
+    session_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    equipment: Mapped[str] = mapped_column(String(12), default="gym")
+    avoid: Mapped[list] = mapped_column(JSONB, default=list)
+    avoid_note: Mapped[str | None] = mapped_column(String(300))
+    injuries: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DayBlock(Base):
+    """Wlasny blok w planerze dnia ("Nauka 16:00-18:00"). Klony dziela series_id."""
+    __tablename__ = "day_blocks"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    date: Mapped[date] = mapped_column(Date)
+    start_min: Mapped[int]
+    end_min: Mapped[int]
+    title: Mapped[str] = mapped_column(String(60))
+    color: Mapped[str] = mapped_column(String(12), default="accent")
+    series_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CalendarFeed(Base):
+    """Link do subskrypcji kalendarza (.ics) - w bazie tylko SHA-256 tokenu."""
+    __tablename__ = "calendar_feeds"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_fetch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

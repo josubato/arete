@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db import by_date
 from ..deps import Principal, current_principal, get_user_db, require_owner
 from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, GarminAccount, ShiftSchedule,
-                      ShiftType, SyncState, UserProfile, Workout, WorkoutType)
+                      ShiftType, SyncState, TrainingSurvey, UserProfile, Workout, WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
                        MeasurementOut, MetricsIn, MetricsOut, ProfileIn, ProfileOut,
                        RecommendationOut, ShiftIn, WorkoutIn, WorkoutOut)
@@ -155,14 +155,27 @@ def upsert_shift(payload: ShiftIn, db: Session = Depends(get_user_db)):
 # ---------- rekomendacja dnia ----------
 
 @router.get("/recommendation/today", response_model=RecommendationOut)
-def recommendation_today(db: Session = Depends(get_user_db)):
+def recommendation_today(p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
+    """
+    Trening i kalorie na dzis. Koszyk tygodnia: zaimportowany plan (Kuba),
+    inaczej ankieta, inaczej domyslny szablon silnika. Kalorie: plan Feniks
+    tylko dla wlasciciela, reszta z ankiety.
+    """
+    from ..services import survey_plan
+    from ..services.plan_service import remaining_from_plan
     today = local_today()
 
-    # jesli plan jest zaimportowany, koszyk tygodnia pochodzi z niego,
-    # a nie ze sztywnego szablonu w silniku
-    from ..services.plan_service import remaining_from_plan
-    remaining = remaining_from_plan(db, today) or engine.remaining_basket(db, today)
+    row = db.execute(select(TrainingSurvey)).scalar_one_or_none()
+    survey = survey_plan.from_row(row) if row else None
+    from_plan = remaining_from_plan(db, today)
+    remaining = from_plan or engine.remaining_basket(
+        db, today, survey_plan.week_basket(survey) if survey else None)
     decision = engine.decide(engine.build_input(db, today, remaining))
+    if survey and not from_plan and not decision.red_flags:
+        note = survey_plan.rest_day_note(survey, today)
+        if note:
+            decision = engine.Decision(rest_day=True, workout_key="mobility", workout_label=note,
+                                       facts=decision.facts)
 
     profile = db.execute(select(UserProfile)).scalars().first()
     latest_weight = None
@@ -172,9 +185,11 @@ def recommendation_today(db: Session = Depends(get_user_db)):
     ).scalars().first()
     if weights:
         latest_weight = float(weights.weight_kg)
-    weight = latest_weight or 93.0
-
-    targets = engine.daily_targets(weight, engine.day_kind_for(decision))
+    day_kind = engine.day_kind_for(decision)
+    if p.role == "owner":
+        targets = engine.daily_targets(latest_weight or 93.0, day_kind)
+    else:
+        targets = survey_plan.daily_targets(survey, day_kind, today, latest_weight) if survey else None
 
     return RecommendationOut(
         date=today,
@@ -184,6 +199,7 @@ def recommendation_today(db: Session = Depends(get_user_db)):
         degraded_from=decision.degraded_from,
         targets=targets,
         facts=decision.facts,
+        needs_survey=survey is None and p.role != "owner",
     )
 
 
@@ -233,11 +249,15 @@ def analytics(days: int = 120, pred_source: str = "runs", db: Session = Depends(
 
 
 @router.get("/calendar")
-def calendar(days: int = 120, db: Session = Depends(get_user_db)):
-    """Dane dzien po dniu: metryki, aktywnosci, zmiana w pracy."""
+def calendar(days: int = 120, ahead: int = 0, db: Session = Depends(get_user_db)):
+    """
+    Dane dzien po dniu: metryki, aktywnosci, zmiana w pracy. `ahead` dokleja
+    przyszle dni - zaplanowane treningi z planu i z Kreatora.
+    """
     from datetime import timedelta
-    end = local_today()
-    start = end - timedelta(days=days)
+    days, ahead = max(1, min(days, 730)), max(0, min(ahead, 180))
+    end = local_today() + timedelta(days=ahead)
+    start = local_today() - timedelta(days=days)
 
     metrics = {m.date: m for m in db.execute(
         select(DailyMetrics).where(DailyMetrics.date >= start, DailyMetrics.date <= end)
@@ -267,6 +287,12 @@ def calendar(days: int = 120, db: Session = Depends(get_user_db)):
             plans.setdefault(w.date, []).append(entry)
         else:
             acts.setdefault(w.date, []).append(entry)
+    for c in db.execute(select(CustomWorkout).where(CustomWorkout.scheduled_for >= start,
+                                                    CustomWorkout.scheduled_for <= end)).scalars().all():
+        plans.setdefault(c.scheduled_for, []).append({
+            "type": "strength", "title": c.name, "distance_km": None, "duration_min": None,
+            "avg_hr": None, "completed": False, "planned": True, "custom": True,
+            "on_watch": c.pushed_at is not None})
 
     out = []
     d = start

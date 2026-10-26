@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { GarminConnect } from "@/components/GarminConnect";
 import { PasswordRules, passwordOk } from "@/components/PasswordRules";
+import { Survey } from "@/components/Survey";
 import { type Me, useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/api";
 
@@ -144,6 +145,11 @@ export default function SettingsPage() {
           <button className="btn btn-primary">Zapisz</button>
         </form>
         <Msg ok text={saved === "Zapisano" ? "Zapisano" : null} />
+      </Section>
+
+      <Section id="cele" title="Twoje cele" lead="Z tej ankiety Arete układa koszyk treningów na tydzień i liczy kalorie.">
+        <Survey compact onSaved={() => { reload(); setSaved("Cele zapisane"); }} />
+        <Msg ok text={saved === "Cele zapisane" ? "Zapisane - plan na Dziś już się zmienił." : null} />
       </Section>
 
       <Section id="garmin" title="Garmin" lead="Skąd Arete bierze Twoje dane: sen, HRV, tętno, aktywności z trasą.">
