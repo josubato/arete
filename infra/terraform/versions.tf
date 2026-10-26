@@ -4,7 +4,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 6.30, < 8.0"
+      version = ">= 6.30, < 8.9"
     }
     archive = {
       source  = "hashicorp/archive"
