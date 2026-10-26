@@ -4,5 +4,7 @@ __pycache__/
 worker/
 logs/
 *.json
+# katalog cwiczen Garmina - potrzebny garmin_push.py (reszta .json to prywatne zrzuty)
+!garmin_catalog.json
 .env*
 .garth/

@@ -1,16 +1,16 @@
 fastapi==0.162.*
-starlette>=1.3.1   # poprawki bezpieczenstwa (Host/path w request.url, limity form)
+starlette>=1.9.0   # poprawki bezpieczenstwa (Host/path w request.url, limity form)
 uvicorn[standard]==0.54.*
-sqlalchemy==2.0.*
+sqlalchemy==2.1.*
 psycopg[binary]==3.2.*
 pydantic==2.*
 pydantic-settings==2.*
 python-dateutil==2.9.*
-tzdata>=2024.1
+tzdata>=2026.5
 prometheus-fastapi-instrumentator==8.*   # GET /metrics dla Prometheusa
 alembic==1.*                 # migracje schematu (app/migrations)
 argon2-cffi==25.*            # skroty hasel Argon2id
 cryptography>=50.0.2         # AES-256-GCM i HKDF (app/crypto.py)
 email-validator==2.*         # walidacja adresow (pydantic EmailStr)
 google-auth==2.*             # weryfikacja tokenu tozsamosci workera
-requests>=2.34               # Have I Been Pwned, klucze Google
+requests>=2.34.2             # Have I Been Pwned, klucze Google

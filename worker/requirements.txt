@@ -1,5 +1,5 @@
-garminconnect==0.3.18   # przypiete: API biblioteki zmienia sie miedzy wersjami
+garminconnect==0.3.19   # przypiete: API biblioteki zmienia sie miedzy wersjami
 garmin-connect-personal-api-python   # oficjalne Personal API (od 21.10.2026), tylko odczyt
 python-dotenv>=1.0
-requests>=2.31
+requests>=2.34.2
 fitdecode==0.11.*         # trasy z plikow FIT (tryb Personal API)

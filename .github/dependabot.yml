@@ -22,6 +22,11 @@ updates:
   - package-ecosystem: docker
     directories: [/api, /web, /worker]
     schedule: { interval: weekly, day: monday }
+    # Node / Python zmieniamy recznie na kolejne LTS (np. Node 22 -> 24),
+    # nie na kazda nowa wersje glowna
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -32,3 +37,7 @@ updates:
   - package-ecosystem: terraform
     directory: /infra/terraform
     schedule: { interval: weekly, day: monday }
+    # nowa wersja glowna providera = recznie, z terraform plan przed apply
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
