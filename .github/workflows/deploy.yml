@@ -2,14 +2,22 @@
 # (nowy instance template) -> MIG robi rolling update. Logowanie do GCP przez
 # Workload Identity Federation - zadnych kluczy w sekretach GitHuba.
 #
+# Dwie galezie:
+#   main -> PROD: obrazy arete-<usluga>, terraform apply, aarete.pl
+#   dev  -> DEV:  obrazy arete-dev-<usluga>, wymiana maszyn DEV (rolling replace),
+#                 bez terraform apply - zmiany infrastruktury ida tylko z main.
+#                 dev.aarete.pl, za IAP (infra/terraform/dev.tf). Monitoring tylko w PROD.
+#   Pierwszy raz na dev (obrazy jeszcze nie istnieja): Actions -> deploy ->
+#   Run workflow -> galaz dev, "Przebuduj wszystkie obrazy".
+#
 # Zmienne repozytorium (Settings -> Secrets and variables -> Actions -> Variables),
 # wartosci z `terraform output github_variables`:
-#   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_CI_SERVICE_ACCOUNT
+#   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_CI_SERVICE_ACCOUNT, GCP_CI_DEV_SERVICE_ACCOUNT
 name: deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -34,6 +42,9 @@ env:
   REGION: europe-central2
   ZONE: europe-central2-a
   TAG: ${{ github.sha }}
+  STAGE: ${{ github.ref == 'refs/heads/dev' && 'dev' || 'prod' }}
+  # galaz dev loguje sie wlasnym, waskim kontem (infra/terraform/cicd.tf)
+  CI_SA: ${{ github.ref == 'refs/heads/dev' && vars.GCP_CI_DEV_SERVICE_ACCOUNT || vars.GCP_CI_SERVICE_ACCOUNT }}
 
 jobs:
   test:
@@ -98,14 +109,17 @@ jobs:
       - id: pick
         run: |
           if [ "${{ inputs.rebuild_all }}" = "true" ]; then
-            echo 'services=["api","web","worker","monitoring"]' >> "$GITHUB_OUTPUT"
+            list='["api","web","worker","monitoring"]'
           else
-            echo 'services=${{ steps.filter.outputs.changes }}' >> "$GITHUB_OUTPUT"
+            list='${{ steps.filter.outputs.changes }}'
           fi
+          # DEV nie ma wlasnego monitoringu
+          if [ "$STAGE" = "dev" ]; then list=$(echo "$list" | jq -c 'map(select(. != "monitoring"))'); fi
+          echo "services=$list" >> "$GITHUB_OUTPUT"
 
   images:
     needs: [test, security, changes]
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.services != '[]'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') && needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -117,7 +131,7 @@ jobs:
         if: matrix.service != 'monitoring'
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          service_account: ${{ env.CI_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         if: matrix.service != 'monitoring'
       - if: matrix.service != 'monitoring'
@@ -131,7 +145,7 @@ jobs:
           push: true
           tags: |
             ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/arete/${{ matrix.service }}:${{ env.TAG }}
-            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/arete/${{ matrix.service }}:latest
+            ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/arete/${{ matrix.service }}:${{ env.STAGE == 'prod' && 'latest' || 'dev' }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
       # skan gotowego obrazu: podatnosci w systemie bazowym i bibliotekach
@@ -156,14 +170,14 @@ jobs:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          service_account: ${{ env.CI_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
       - run: packer init infra/packer
       - run: |
           packer build -color=false \
             -var project_id="$PROJECT_ID" -var zone="$ZONE" \
-            -var service=${{ matrix.service }} -var image_tag="$TAG" \
+            -var service=${{ matrix.service }} -var image_tag="$TAG" -var stage="$STAGE" \
             infra/packer
 
   deploy:
@@ -182,7 +196,7 @@ jobs:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          service_account: ${{ env.CI_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - run: gcloud secrets versions access latest --secret=arete-tfvars > terraform.tfvars
@@ -209,6 +223,35 @@ jobs:
           done
           exit 1
 
+  # DEV: nowe obrazy -> wymiana maszyn DEV. Szablony wskazuja rodzine obrazow
+  # arete-dev-<usluga>, wiec nowa maszyna bierze najnowszy - bez terraform apply.
+  deploy-dev:
+    needs: [changes, bake]
+    if: github.ref == 'refs/heads/dev' && needs.bake.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.CI_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: replace DEV machines
+        env:
+          SERVICES: ${{ needs.changes.outputs.services }}
+        run: |
+          for s in $(echo "$SERVICES" | jq -r '.[]'); do
+            mig="arete-dev-$s"
+            if ! gcloud compute instance-groups managed describe "$mig" --zone="$ZONE" >/dev/null 2>&1; then
+              echo "$mig nie istnieje (dev_enabled = false albo dev_worker = false) - pomijam"
+              continue
+            fi
+            # worker ma dysk danych (stateful) - odtwarzany w miejscu, reszta: nowa obok starej
+            if [ "$s" = worker ]; then opts="--max-surge=0 --max-unavailable=1 --replacement-method=recreate"
+            else opts="--max-surge=1 --max-unavailable=0"; fi
+            gcloud compute instance-groups managed rolling-action replace "$mig" --zone="$ZONE" $opts
+            gcloud compute instance-groups managed wait-until "$mig" --stable --zone="$ZONE" --timeout=900
+          done
+
   cleanup:
     needs: deploy
     if: always() && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
@@ -217,11 +260,11 @@ jobs:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          service_account: ${{ env.CI_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - run: |
-          for s in api web worker monitoring; do
+          for f in api web worker monitoring dev-api dev-web dev-worker; do
             gcloud compute images list --project="$PROJECT_ID" --no-standard-images \
-              --filter="family=arete-$s" --sort-by=~creationTimestamp --format='value(name)' \
+              --filter="family=arete-$f" --sort-by=~creationTimestamp --format='value(name)' \
               | tail -n +4 | xargs -r gcloud compute images delete --project="$PROJECT_ID" --quiet
           done

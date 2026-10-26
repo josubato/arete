@@ -156,6 +156,32 @@ testy ─► obrazy kontenerów (tylko zmienione usługi) ─► Packer ─► t
 | Ponowne podpięcie Garmina | W aplikacji: Ustawienia → Garmin (login + ewentualny kod MFA) |
 | Polecenia kont (create-owner itd.) | SSH na API: `sudo docker compose -f /opt/arete/compose.yml exec api python -m app.cli --help` |
 
+## DEV (dev.aarete.pl) i Grafana (grafana.aarete.pl)
+
+DEV to okrojona kopia aplikacji do sprawdzania zmian przed produkcją: maszyny
+api + web (e2-micro spot), osobna baza `arete_dev` na tej samej instancji Cloud SQL,
+osobne konta serwisowe i sekrety, wszystko za IAP (widzą tylko `iap_members`).
+Ten sam load balancer i IP co PROD - bez drugiego LB. Szacunek: ~25-35 zł/mies.
+Szczegóły w `terraform/dev.tf`.
+
+Gałęzie: `main` -> PROD (terraform apply), `dev` -> DEV (CI piecze obrazy
+`arete-dev-*` i wymienia maszyny DEV; zmian infrastruktury z `dev` nie wdraża).
+
+Pierwsze włączenie:
+
+1. Cloudflare -> DNS: rekordy A `dev` i `grafana` -> IP load balancera
+   (`terraform output lb_ip`), **szara chmurka** (DNS only).
+2. Gałąź `dev` w GitHubie i obrazy DEV:
+   `git push origin main:dev`, potem Actions -> deploy -> Run workflow ->
+   gałąź `dev`, zaznacz „Przebuduj wszystkie obrazy”.
+3. `terraform.tfvars`: `dev_enabled = true`, `grafana_host = true`,
+   `infra/scripts/push-tfvars.sh`, potem `terraform apply` (albo push na main).
+4. Certyfikat `dev.` i `grafana.` wystawia się do ~60 min.
+
+Na co dzień: zmiany na `dev` -> sprawdzasz na dev.aarete.pl -> merge `dev` do `main`.
+Worker w DEV jest domyślnie wyłączony (`dev_worker`): ten sam Garmin w DEV i PROD
+synchronizowałby się dwa razy i dublował treningi na zegarku.
+
 ## Konta użytkowników
 
 API trzyma dane wielu osób. Izolację wymusza Postgres (row level security, migracja

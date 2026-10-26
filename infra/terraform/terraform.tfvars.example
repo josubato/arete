@@ -10,3 +10,7 @@ iap_members = [
 
 iap_oauth_client_id     = "XXXX.apps.googleusercontent.com"
 iap_oauth_client_secret = "GOCSPX-..."
+
+# DEV pod dev.<domain> i Grafana pod grafana.<domain> - kolejnosc w infra/README.md
+# dev_enabled  = true
+# grafana_host = true

@@ -107,3 +107,33 @@ variable "stage" {
   type        = string
   default     = "prod"
 }
+
+# ---------- DEV ----------
+
+variable "dev_enabled" {
+  description = <<-EOT
+    Srodowisko DEV pod dev.<domain>: osobne maszyny api + web (obrazy z galezi
+    dev), osobna baza arete_dev na tej samej instancji Cloud SQL, osobne konta
+    serwisowe i sekrety, caly ruch przez IAP (tylko iap_members). Wymaga domeny,
+    rekordu DNS dev.<domain> i obrazow arete-dev-* (pierwszy push na galaz dev).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "dev_worker" {
+  description = "Worker w DEV. Domyslnie wylaczony: ten sam Garmin podpiety w DEV i PROD synchronizowalby sie dwa razy i dublowal treningi na zegarku."
+  type        = bool
+  default     = false
+}
+
+variable "dev_machine_type" {
+  type    = string
+  default = "e2-micro"
+}
+
+variable "grafana_host" {
+  description = "Grafana pod grafana.<domain> (za IAP) zamiast <domain>/grafana. Wymaga rekordu DNS grafana.<domain>."
+  type        = bool
+  default     = false
+}

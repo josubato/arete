@@ -60,6 +60,9 @@ data "archive_file" "killswitch" {
   type        = "zip"
   source_dir  = "${path.module}/../functions/killswitch"
   output_path = "${path.module}/.build/killswitch.zip"
+  # te same uprawnienia plikow w zipie na kazdym komputerze - inaczej zip
+  # z laptopa i z CI ma inny skrot i kazdy apply wgrywa funkcje od nowa
+  output_file_mode = "0644"
 }
 
 resource "google_storage_bucket_object" "killswitch" {

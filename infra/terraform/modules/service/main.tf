@@ -6,6 +6,10 @@ locals {
   stateful = var.data_disk_gb > 0
   # arete-prod-web, arete-prod-api... - maszyny dostaja jeszcze losowa koncowke
   prefix = "arete-${var.stage}-${var.name}"
+  # PROD zostaje przy dawnych nazwach i etykietach (zmiana = wymiana zasobow);
+  # DEV dostaje przedrostek, zeby nie zderzyc sie z PROD ani nie trafic do
+  # metryk Prometheusa jako produkcyjne API
+  short = var.stage == "prod" ? var.name : "${var.stage}-${var.name}"
   metadata = {
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
@@ -23,7 +27,7 @@ resource "google_compute_instance_template" "this" {
 
   labels = {
     arete         = "true"
-    arete_service = var.name # po tej etykiecie Prometheus znajduje maszyny
+    arete_service = local.short # po tej etykiecie Prometheus znajduje maszyny
   }
 
   disk {
@@ -75,7 +79,7 @@ resource "google_compute_instance_template" "this" {
 
 resource "google_compute_health_check" "this" {
   count               = var.port == null ? 0 : 1
-  name                = "arete-${var.name}"
+  name                = "arete-${local.short}"
   check_interval_sec  = 10
   timeout_sec         = 5
   healthy_threshold   = 2

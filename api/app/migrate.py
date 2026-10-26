@@ -8,6 +8,7 @@ dwie instancje API nie migrowaly naraz.
 """
 import logging
 import os
+import re
 
 from alembic import command
 from alembic.config import Config
@@ -77,19 +78,33 @@ def _alembic(conn) -> Config:
     return cfg
 
 
+def _role_name() -> str:
+    # nazwa idzie do SQL jako identyfikator - tylko bezpieczne znaki
+    role = settings.app_db_role
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,40}", role):
+        raise ValueError(f"APP_DB_ROLE: niedozwolona nazwa roli {role!r}")
+    return role
+
+
 def _roles(conn) -> None:
+    db = conn.execute(text("SELECT current_database()")).scalar()
     if settings.app_db_password:
-        exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = 'arete_app'")).scalar()
+        app = _role_name()
+        exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": app}).scalar()
         if not exists:
-            conn.execute(text("CREATE ROLE arete_app LOGIN"))
-        conn.execute(text(f"ALTER ROLE arete_app LOGIN PASSWORD {_literal(settings.app_db_password)}"))
-        conn.execute(text("GRANT USAGE ON SCHEMA public TO arete_app"))
-        conn.execute(text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO arete_app"))
-        conn.execute(text("REVOKE ALL ON alembic_version FROM arete_app"))
+            conn.execute(text(f"CREATE ROLE {app} LOGIN"))
+        conn.execute(text(f"ALTER ROLE {app} LOGIN PASSWORD {_literal(settings.app_db_password)}"))
+        conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {app}"))
+        conn.execute(text(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {app}"))
+        conn.execute(text(f"REVOKE ALL ON alembic_version FROM {app}"))
         # numer startowy konta (nextval przy potwierdzeniu maila)
-        conn.execute(text("GRANT USAGE ON SEQUENCE users_member_no_seq TO arete_app"))
+        conn.execute(text(f"GRANT USAGE ON SEQUENCE users_member_no_seq TO {app}"))
         for fn in APP_FUNCTIONS:
-            conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO arete_app"))
+            conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO {app}"))
+        # do tej bazy lacza sie tylko jej role - rola DEV nie wejdzie do bazy PROD
+        # (i odwrotnie), choc obie bazy sa na jednej instancji
+        conn.execute(text(f'REVOKE CONNECT ON DATABASE "{db}" FROM PUBLIC'))
+        conn.execute(text(f'GRANT CONNECT ON DATABASE "{db}" TO {app}'))
 
     grafana = os.getenv("GRAFANA_DB_PASSWORD")
     if grafana:
@@ -97,6 +112,7 @@ def _roles(conn) -> None:
         if not exists:
             conn.execute(text("CREATE ROLE grafana_ro LOGIN"))
         conn.execute(text(f"ALTER ROLE grafana_ro LOGIN PASSWORD {_literal(grafana)}"))
+        conn.execute(text(f'GRANT CONNECT ON DATABASE "{db}" TO grafana_ro'))
         conn.execute(text("GRANT USAGE ON SCHEMA public TO grafana_ro"))
         conn.execute(text("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_ro"))
         for t in GRAFANA_TABLES:

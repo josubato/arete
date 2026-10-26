@@ -5,8 +5,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://arete:arete_dev_password@localhost:5432/arete"
-    # haslo roli arete_app (praca API pod row level security); puste = bez RLS
+    # haslo roli aplikacji (praca API pod row level security); puste = bez RLS
     app_db_password: str = ""
+    # nazwa tej roli. Role sa wspolne dla calej instancji Postgresa, wiec DEV
+    # na tej samej instancji co PROD ma wlasna (arete_dev_app) - inaczej
+    # migracje DEV ustawialyby haslo roli produkcji
+    app_db_role: str = "arete_app"
     anthropic_api_key: str = ""
     timezone: str = "Europe/Warsaw"
 

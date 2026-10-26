@@ -128,7 +128,7 @@ module "monitoring" {
   env = merge(local.common_env, {
     GRAFANA_DB_HOST    = "${local.db_host}:5432"
     GRAFANA_DB_SSLMODE = "require"
-    GF_SERVER_ROOT_URL = "${local.app_url}/grafana/"
+    GF_SERVER_ROOT_URL = var.grafana_host && var.domain != "" ? "https://grafana.${var.domain}/grafana/" : "${local.app_url}/grafana/"
   })
   secrets = {
     GRAFANA_DB_PASSWORD        = google_secret_manager_secret.s["grafana-db-password"].secret_id

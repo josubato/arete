@@ -34,6 +34,16 @@ variable "service" {
   }
 }
 
+variable "stage" {
+  description = "prod -> rodzina arete-<usluga>, dev -> arete-dev-<usluga> (galaz dev, infra/terraform/dev.tf)."
+  type        = string
+  default     = "prod"
+  validation {
+    condition     = contains(["prod", "dev"], var.stage)
+    error_message = "Dozwolone stage: prod albo dev."
+  }
+}
+
 variable "image_tag" {
   description = "Wersja kontenera z Artifact Registry (sha commita). Dla monitoringu tylko etykieta."
   type        = string
@@ -80,6 +90,7 @@ locals {
   registry   = var.registry != "" ? var.registry : "${regex("^[a-z]+-[a-z]+[0-9]", var.zone)}-docker.pkg.dev/${var.project_id}/arete"
   container  = var.service == "monitoring" ? "" : "${local.registry}/${var.service}:${var.image_tag}"
   short_tag  = substr(var.image_tag, 0, 12)
+  family     = var.stage == "prod" ? "arete-${var.service}" : "arete-${var.stage}-${var.service}"
   account_sa = var.service_account != "" ? var.service_account : "arete-packer@${var.project_id}.iam.gserviceaccount.com"
 }
 
@@ -91,12 +102,13 @@ source "googlecompute" "arete" {
   source_image_family     = "debian-12"
   source_image_project_id = ["debian-cloud"]
 
-  image_name        = "arete-${var.service}-${local.short_tag}-${local.ts}"
-  image_family      = "arete-${var.service}"
+  image_name        = "${local.family}-${local.short_tag}-${local.ts}"
+  image_family      = local.family
   image_description = "Arete ${var.service} @ ${var.image_tag}"
   image_labels = {
     app     = "arete"
     service = var.service
+    stage   = var.stage
     git_sha = local.short_tag
   }
   image_storage_locations = [regex("^[a-z]+-[a-z]+[0-9]", var.zone)]

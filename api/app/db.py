@@ -3,8 +3,8 @@ Polaczenie z baza.
 
 Dwie role w Postgresie:
   - DATABASE_URL (arete) - wlasciciel schematu, tylko do migracji przy starcie,
-  - arete_app (haslo APP_DB_PASSWORD) - zwykla praca API. Nie jest wlascicielem
-    tabel ani superuserem, wiec obowiazuje ja row level security.
+  - arete_app (APP_DB_ROLE, haslo APP_DB_PASSWORD) - zwykla praca API. Nie jest
+    wlascicielem tabel ani superuserem, wiec obowiazuje ja row level security.
 
 Kazda transakcja ustawia arete.user_id (i arete.scope) z session.info, zanim
 pojdzie pierwsze zapytanie. Polityki w bazie (migracja 0002) przepuszczaja
@@ -21,7 +21,7 @@ def _app_url():
     if not settings.app_db_password:
         # brak osobnej roli (np. szybki test) - dzialamy na wlascicielu, bez RLS
         return settings.database_url
-    return make_url(settings.database_url).set(username="arete_app",
+    return make_url(settings.database_url).set(username=settings.app_db_role,
                                                password=settings.app_db_password)
 
 

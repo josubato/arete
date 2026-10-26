@@ -12,7 +12,7 @@ variable "subnetwork" {
 }
 
 variable "image" {
-  description = "self_link obrazu maszyny wypieczonego przez Packera."
+  description = "Obraz maszyny z Packera: self_link (PROD) albo rodzina, np. projects/P/global/images/family/arete-dev-api (DEV - nowa maszyna bierze najnowszy)."
   type        = string
 }
 
