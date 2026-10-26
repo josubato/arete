@@ -60,6 +60,8 @@ LEGACY_COLUMNS = [
 
 # co czyta Grafana (dashboard zdrowia) - nic poza tym, zadnych kont ani sesji
 GRAFANA_TABLES = ["daily_metrics", "workouts"]
+# podglad administratora (migracja 0004) - bez PUBLIC, sprawdzaja role wolajacego
+ADMIN_FUNCTIONS = ["arete_admin_overview()", "arete_admin_log(uuid)"]
 
 
 def _literal(value: str) -> str:
@@ -83,6 +85,10 @@ def _roles(conn) -> None:
         conn.execute(text("GRANT USAGE ON SCHEMA public TO arete_app"))
         conn.execute(text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO arete_app"))
         conn.execute(text("REVOKE ALL ON alembic_version FROM arete_app"))
+        # numer startowy konta (nextval przy potwierdzeniu maila)
+        conn.execute(text("GRANT USAGE ON SEQUENCE users_member_no_seq TO arete_app"))
+        for fn in ADMIN_FUNCTIONS:
+            conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO arete_app"))
 
     grafana = os.getenv("GRAFANA_DB_PASSWORD")
     if grafana:

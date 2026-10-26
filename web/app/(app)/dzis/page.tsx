@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { C, Footer, HelpTip, Meander, Tile } from "@/components/ui";
 import { SyncStatus, useOnSynced } from "@/components/SyncStatus";
+import { useSession } from "@/components/session";
 import { apiUrl } from "@/lib/api";
 
 const API = apiUrl();
@@ -31,6 +32,7 @@ export default function Dzis() {
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [m, setM] = useState<Metrics | null>(null);
   const [apiDown, setApiDown] = useState(false);
+  const admin = useSession().me?.role === "owner";
 
   const load = () => {
     fetch(`${API}/api/recommendation/today`)
@@ -58,8 +60,9 @@ export default function Dzis() {
 
       {apiDown && (
         <div className="border border-halt/50 text-halt rounded-lg p-4 mb-6 text-sm">
-          API nie odpowiada. Uruchom backend poleceniem{" "}
-          <code className="text-ink">docker compose up</code>.
+          {admin
+            ? <>API nie odpowiada. Lokalnie: <code className="text-ink">docker compose up</code>, w chmurze: grupa arete-prod-api.</>
+            : "Nie możemy teraz połączyć się z serwerem. Spróbuj za chwilę."}
         </div>
       )}
 

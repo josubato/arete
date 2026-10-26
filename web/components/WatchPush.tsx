@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiUrl } from "@/lib/api";
+import { useSession } from "./session";
 import { C, Panel } from "./ui";
 
 const API = apiUrl();
@@ -34,6 +35,7 @@ const ACTION: Record<Item["action"], { label: string; color: string }> = {
   albo zmienione sesje; dzisiejsza jest dopasowywana do regeneracji po nocy.
 */
 export function WatchPush({ days = 7 }: { days?: number }) {
+  const admin = useSession().me?.role === "owner";
   const [m, setM] = useState<Manifest | null>(null);
   const [s, setS] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
@@ -133,7 +135,9 @@ export function WatchPush({ days = 7 }: { days?: number }) {
         </button>
         <span className="text-xs text-muted">
           {waitingMin > 3
-            ? <span style={{ color: C.halt }}>Demon nie podjął zgłoszenia — sprawdź <code>docker compose ps worker</code></span>
+            ? admin
+              ? <span style={{ color: C.halt }}>Demon nie podjął zgłoszenia — sprawdź <code>docker compose ps worker</code></span>
+              : <span>Wysyłka czeka w kolejce - ruszy sama, gdy tylko będzie mogła.</span>
             : s?.last_push_at
               ? <>Ostatnio: {new Date(s.last_push_at).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}
                   {s.last_push_message && <> — {s.last_push_message}</>}</>

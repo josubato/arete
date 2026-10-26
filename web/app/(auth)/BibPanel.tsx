@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BIB_EVENT, type BibReveal, bibLabel } from "@/lib/bib";
 
 // lewa strona ekranow logowania: numer startowy z "zywym" odczytem
 const READS = [
@@ -10,16 +11,46 @@ const READS = [
   { k: "BODY BATTERY", v: "86", u: "", pos: 86, lo: 40, w: 60 },
 ];
 
+/** Odliczanie 0 -> no (ease-out), zeby numer "wjechal" jak na tablicy wynikow. */
+function useCountUp(target: number | null, ms = 1100) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (!target) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setV(target); return; }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms);
+      setV(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
 export function BibPanel() {
   const [i, setI] = useState(0);
+  const [bib, setBib] = useState<BibReveal | null>(null);
+  const shown = useCountUp(bib?.no ?? null);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setInterval(() => setI((x) => (x + 1) % READS.length), 2600);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    const h = (e: Event) => setBib((e as CustomEvent<BibReveal>).detail);
+    window.addEventListener(BIB_EVENT, h);
+    return () => window.removeEventListener(BIB_EVENT, h);
+  }, []);
   const r = READS[i];
+  const caption = bib && (bib.kind === "welcome"
+    ? `Witaj w Arete! Jesteś ${bib.no}. osobą na starcie.`
+    : "Witaj z powrotem. Twój numer startowy.");
 
   return (
+    <>
     <aside className="hidden lg:flex flex-col justify-between bg-ink text-paper p-10 xl:p-14 relative overflow-hidden">
       <div className="flex items-center justify-between">
         <span className="display-xl text-[34px]" style={{ fontStretch: "70%" }}>Arete<span className="text-accent">.</span></span>
@@ -27,9 +58,11 @@ export function BibPanel() {
       </div>
 
       <div>
-        <p className="display-xl text-[clamp(120px,15vw,230px)] text-paper" aria-hidden="true">
-          <span className="text-accent">#</span>0001
+        <p className="display-xl text-[clamp(120px,15vw,230px)] text-paper tabular-nums" aria-hidden="true">
+          <span className="text-accent">#</span>
+          {bib ? bibLabel(shown).slice(1) : <span className="text-paper/20">0000</span>}
         </p>
+        {caption && <p className="pop-in text-xl text-paper/80 -mt-2">{caption}</p>}
         <div className="mt-10 max-w-md" aria-hidden="true">
           <div className="flex items-baseline justify-between font-mono text-sm tracking-[0.12em] text-paper/70">
             <span key={`k${i}`} className="flap">{r.k}</span>
@@ -51,5 +84,18 @@ export function BibPanel() {
       </p>
       <div className="absolute -right-24 -bottom-24 w-80 h-80 rounded-full border-[24px] border-paper/5" aria-hidden="true" />
     </aside>
+
+      {/* telefon: panelu z boku nie ma - numer na chwile na caly ekran */}
+      {bib && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-ink text-paper flex flex-col items-center justify-center p-6 text-center pop-in"
+             role="status" aria-live="polite">
+          <span className="font-mono text-xs tracking-[0.2em] text-paper/60">NR STARTOWY</span>
+          <p className="display-xl text-[clamp(96px,30vw,160px)] tabular-nums mt-2">
+            <span className="text-accent">#</span>{bibLabel(shown).slice(1)}
+          </p>
+          <p className="text-lg text-paper/80 max-w-xs">{caption}</p>
+        </div>
+      )}
+    </>
   );
 }

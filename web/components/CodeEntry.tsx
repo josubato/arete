@@ -8,7 +8,9 @@ import { api, ApiError } from "@/lib/api";
   na telefonie, a rejestracja na komputerze). Wklejenie calego kodu dziala
   w kazdym polu. Po dobrym kodzie konto jest potwierdzone i zalogowane.
 */
-export function CodeEntry({ email, onDone }: { email: string; onDone: () => void }) {
+export type Verified = { ok: boolean; username: string; member_no: number | null };
+
+export function CodeEntry({ email, onDone }: { email: string; onDone: (r: Verified) => void }) {
   const [digits, setDigits] = useState(["", "", "", "", "", ""]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,8 +21,7 @@ export function CodeEntry({ email, onDone }: { email: string; onDone: () => void
     setBusy(true);
     setErr(null);
     try {
-      await api("/api/auth/verify-code", { method: "POST", json: { email, code } });
-      onDone();
+      onDone(await api<Verified>("/api/auth/verify-code", { method: "POST", json: { email, code } }));
     } catch (e) {
       setErr((e as ApiError).message);
       setDigits(["", "", "", "", "", ""]);

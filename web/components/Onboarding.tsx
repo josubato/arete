@@ -7,25 +7,22 @@ import { type Me, useSession } from "./session";
 
 /*
   Pierwsze logowanie: z jakiego zegarka korzystasz -> podpiecie danych.
-  Dzis dziala Garmin; reszta to zapis wyboru (wiemy, co dodac najpierw).
+  Dzis dziala tylko Garmin; reszta jest widoczna, ale zablokowana ("wkrotce").
 */
 
-const WATCHES: { id: string; name: string; ready: boolean; note?: string }[] = [
+const WATCHES: { id: string; name: string; ready: boolean }[] = [
   { id: "garmin", name: "Garmin", ready: true },
-  { id: "apple", name: "Apple Watch", ready: false,
-    note: "Apple nie udostępnia danych zdrowia przez internet - potrzebna będzie mała aplikacja na iPhone'a, która prześle je z aplikacji Zdrowie. Pracujemy nad tym." },
+  { id: "apple", name: "Apple Watch", ready: false },
   { id: "polar", name: "Polar", ready: false },
   { id: "suunto", name: "Suunto", ready: false },
   { id: "coros", name: "Coros", ready: false },
   { id: "fitbit", name: "Fitbit / Pixel Watch", ready: false },
   { id: "samsung", name: "Samsung Galaxy Watch", ready: false },
-  { id: "other", name: "Inny / bez zegarka", ready: false },
 ];
 
 export function Onboarding() {
   const { me, setMe, reload } = useSession();
-  const [step, setStep] = useState<"watch" | "connect" | "later">("watch");
-  const [watch, setWatch] = useState<string | null>(null);
+  const [step, setStep] = useState<"watch" | "connect">("watch");
 
   useEffect(() => {
     if (me && !me.onboarded) document.body.style.overflow = "hidden";
@@ -36,12 +33,10 @@ export function Onboarding() {
 
   const patch = async (body: Record<string, unknown>) => setMe(await api<Me>("/api/auth/me", { method: "PATCH", json: body }));
   const pick = async (id: string) => {
-    setWatch(id);
     await patch({ watch: id });
-    setStep(id === "garmin" ? "connect" : "later");
+    setStep("connect");
   };
   const finish = () => patch({ onboarded: true });
-  const chosen = WATCHES.find((w) => w.id === watch);
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
@@ -58,13 +53,20 @@ export function Onboarding() {
             <p className="mt-3 text-lg">Z jakiego zegarka korzystasz? Od tego zależy, skąd Arete weźmie Twoje dane.</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
               {WATCHES.map((w) => (
-                <button key={w.id} onClick={() => pick(w.id)}
-                        className="relative text-left p-4 min-h-[96px] border-2 border-ink bg-card hover:shadow-[4px_4px_0_rgb(var(--accent))] hover:-translate-y-0.5 transition-all">
+                <button key={w.id} onClick={() => w.ready && pick(w.id)} disabled={!w.ready}
+                        aria-disabled={!w.ready}
+                        className={`relative text-left p-4 min-h-[96px] border-2 transition-all ${w.ready
+                          ? "border-ink bg-card hover:shadow-[4px_4px_0_rgb(var(--accent))] hover:-translate-y-0.5"
+                          : "border-line bg-track/40 text-muted cursor-not-allowed"}`}>
                   <b className="font-display text-xl leading-tight block">{w.name}</b>
                   <span className={`label mt-2 block ${w.ready ? "text-go" : ""}`}>{w.ready ? "działa" : "wkrótce"}</span>
                 </button>
               ))}
             </div>
+            <p className="mt-5 text-sm text-muted">
+              Masz inny zegarek? Pracujemy nad nim. Do tego czasu możesz obserwować znajomych,
+              dawać brawa i układać treningi - kliknij „Pomiń na razie”.
+            </p>
           </div>
         )}
 
@@ -80,17 +82,6 @@ export function Onboarding() {
           </div>
         )}
 
-        {step === "later" && chosen && (
-          <div className="px-5 sm:px-8 pb-8">
-            <h2 id="onb-title" className="display-xl text-[44px] sm:text-[56px] mt-2">{chosen.name} - wkrótce</h2>
-            <p className="mt-4 text-lg">{chosen.note ?? "Jeszcze nie pobieramy danych z tego zegarka. Zapisaliśmy Twój wybór - to podpowiada nam, co dodać najpierw."}</p>
-            <p className="mt-3 text-muted">W międzyczasie możesz obserwować znajomych, dawać brawa i walczyć w rankingu - a jeśli masz też Garmina, podepnij go.</p>
-            <div className="flex flex-wrap gap-3 mt-8">
-              <button className="btn btn-primary" onClick={finish}>Wchodzę do Arete →</button>
-              <button className="btn btn-ghost" onClick={() => setStep("watch")}>Wybierz inny</button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

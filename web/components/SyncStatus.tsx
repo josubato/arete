@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { apiUrl } from "@/lib/api";
+import { useSession } from "./session";
 import { C } from "./ui";
 
 const API = apiUrl();
@@ -19,6 +21,7 @@ type Status = {
   running: boolean;
   run_from: string | null;
   run_to: string | null;
+  garmin_linked: boolean;
 };
 
 type Gaps = { from: string | null; to: string; days: string[]; count: number };
@@ -75,6 +78,8 @@ const CELL_PL: Record<Day["metrics"], string> = {
   Dzieki temu haslo do Garmina nigdy nie przechodzi przez przegladarke ani API.
 */
 export function SyncStatus() {
+  // log demona, polecenia dockera i surowe bledy - tylko administrator
+  const admin = useSession().me?.role === "owner";
   const [s, setS] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -97,9 +102,9 @@ export function SyncStatus() {
       .then(setCov).catch(() => {}), []);
   const loadGaps = useCallback(() =>
     fetch(`${API}/api/sync/gaps`).then((r) => r.json()).then(setGaps).catch(() => {}), []);
-  const loadLog = useCallback(() =>
+  const loadLog = useCallback(() => !admin ? Promise.resolve() :
     fetch(`${API}/api/sync/log`).then((r) => r.json())
-      .then((j) => setLogText(j.log || "")).catch(() => {}), []);
+      .then((j) => setLogText(j.log || "")).catch(() => {}), [admin]);
 
   // w trakcie synchronizacji odswiezamy czesto, poza nia rzadko
   useEffect(() => {
@@ -167,6 +172,16 @@ export function SyncStatus() {
 
   if (!s) return null;
 
+  if (!s.garmin_linked) {
+    return (
+      <div className="mb-6 bg-card border border-line rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-muted">Arete nie pobiera jeszcze Twoich danych - podepnij Garmina.</span>
+        <Link href="/ustawienia#garmin" className="text-xs px-3 py-1 rounded border"
+              style={{ borderColor: C.accent, color: C.accent }}>Podepnij Garmina →</Link>
+      </div>
+    );
+  }
+
   const failed = s.last_status === "failed";
   // ostatnie pobranie: takze czesciowe (np. jeden dzien bez snu) - liczy sie,
   // kiedy dane faktycznie splynely; nieudane - wtedy ostatnie udane
@@ -194,13 +209,15 @@ export function SyncStatus() {
             {s.running
               ? <>Synchronizacja w toku{s.run_from && ` (${short(s.run_from)}–${short(s.run_to ?? s.run_from)})`}…</>
               : s.requested
-                ? demonSilent ? "Zgłoszenie czeka — demon synchronizacji nie odpowiada" : "Czeka na demona synchronizacji…"
+                ? demonSilent
+                  ? admin ? "Zgłoszenie czeka — demon synchronizacji nie odpowiada" : "Synchronizacja chwilowo nie odpowiada"
+                  : admin ? "Czeka na demona synchronizacji…" : "W kolejce do pobrania…"
                 : <>Dane zaktualizowane <span className="text-ink">{when(lastFetch)}</span>
                     {s.last_status === "partial" && <span> (część danych)</span>}</>}
           </span>
           {failed && !active && s.last_message && (
             <span className="text-xs truncate hidden sm:inline" style={{ color: C.halt }}>
-              {s.last_message.slice(0, 60)}
+              {admin ? s.last_message.slice(0, 60) : s.last_message}
             </span>
           )}
         </div>
@@ -217,7 +234,7 @@ export function SyncStatus() {
           <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
             className="text-xs px-3 py-1 rounded border transition-colors hover:text-ink"
             style={{ borderColor: open ? C.accent : C.line, color: open ? C.accent : C.muted }}>
-            {open ? "Zwiń" : "Zakres i log"}
+            {open ? "Zwiń" : admin ? "Zakres i log" : "Zakres dni"}
           </button>
           <button onClick={() => request()} disabled={active}
             className="text-xs px-3 py-1 rounded border transition-colors disabled:opacity-40 hover:text-ink"
@@ -227,7 +244,12 @@ export function SyncStatus() {
         </div>
       </div>
 
-      {demonSilent && (
+      {demonSilent && !admin && (
+        <p className="px-4 pb-3 text-xs text-muted">
+          Po naszej stronie coś się zacięło - już o tym wiemy. Dane pobiorą się same, gdy wszystko wróci do normy.
+        </p>
+      )}
+      {demonSilent && admin && (
         <p className="px-4 pb-3 text-xs" style={{ color: C.halt }}>
           Zgłoszenie z {new Date(s.requested_at!).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })} nie
           zostało podjęte. Sprawdź, czy działa kontener: <code className="text-ink">docker compose ps worker</code>,
@@ -326,8 +348,8 @@ export function SyncStatus() {
             {err && <span className="text-xs" style={{ color: C.halt }}>{err}</span>}
           </div>
 
-          {/* log */}
-          <div>
+          {/* log - tylko administrator */}
+          {admin && <div>
             <button onClick={() => setShowLog((v) => !v)}
               className="text-xs text-muted hover:text-ink">
               {showLog ? "▾ Ukryj log" : "▸ Pokaż log"} {s.running ? "(na żywo)" : "ostatniej synchronizacji"}
@@ -338,7 +360,7 @@ export function SyncStatus() {
                 {logText || "Brak logu — synchronizacja jeszcze się nie odbyła albo demon nie działa."}
               </pre>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

@@ -6,13 +6,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import by_date
-from ..deps import current_principal, get_user_db, require_owner
-from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, ShiftSchedule,
+from ..deps import Principal, current_principal, get_user_db, require_owner
+from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, GarminAccount, ShiftSchedule,
                       ShiftType, SyncState, UserProfile, Workout, WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
                        MeasurementOut, MetricsIn, MetricsOut, ProfileIn, ProfileOut,
                        RecommendationOut, ShiftIn, WorkoutIn, WorkoutOut)
 from ..services import decision_engine as engine
+from ..services import user_messages as msg
 from ..timeutil import local_today, utcnow
 
 # kazdy endpoint tutaj wymaga zalogowania (albo workera w czyims imieniu);
@@ -340,6 +341,8 @@ def plan_push_manifest(days: int = 7, db: Session = Depends(get_user_db)):
 @router.post("/plan/push-request")
 def plan_push_request(days: int = 7, db: Session = Depends(get_user_db)):
     """Zgloszenie wysylki planu na zegarek - podejmuje je demon (worker)."""
+    if db.execute(select(GarminAccount.mode)).scalar_one_or_none() != "full":
+        raise HTTPException(409, "Wysyłka na zegarek wymaga podpięcia Garmina loginem (tryb pełny).")
     r = _sync_row(db)
     r.push_requested_at = utcnow()
     r.push_days = max(1, min(days, 14))
@@ -532,9 +535,13 @@ def _sync_row(db: Session) -> SyncState:
 
 
 @router.get("/sync/status")
-def sync_status(db: Session = Depends(get_user_db)):
-    """Kiedy ostatnio pobrano dane i czy synchronizacja wlasnie trwa."""
+def sync_status(p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
+    """
+    Kiedy ostatnio pobrano dane i czy synchronizacja wlasnie trwa. Surowe
+    bledy workera tylko dla administratora - reszta dostaje zdanie po ludzku.
+    """
     r = _sync_row(db)
+    garmin = db.execute(select(GarminAccount.mode)).scalar_one_or_none()
     now = utcnow()
 
     def iso(v):
@@ -553,7 +560,7 @@ def sync_status(db: Session = Depends(get_user_db)):
         "last_run_at": iso(r.last_run_at),
         "last_ok_at": iso(r.last_ok_at),
         "last_status": r.last_status,
-        "last_message": r.last_message,
+        "last_message": msg.sync_message(r.last_message, r.last_status, p.role),
         "metrics_days": r.metrics_days,
         "activities_count": r.activities_count,
         "age_minutes": age_min,
@@ -571,7 +578,9 @@ def sync_status(db: Session = Depends(get_user_db)):
         "push_days": r.push_days,
         "last_push_at": iso(r.last_push_at),
         "last_push_status": r.last_push_status,
-        "last_push_message": r.last_push_message,
+        "last_push_message": msg.push_message(r.last_push_message, r.last_push_status, p.role),
+        "garmin_linked": garmin is not None,
+        "garmin_mode": garmin,
     }
 
 
@@ -591,6 +600,8 @@ def sync_request(date_from: date | None = None, date_to: date | None = None,
         raise HTTPException(422, "Data poczatkowa jest pozniejsza niz koncowa")
     if (date_from and date_from > today) or (date_to and date_to > today):
         raise HTTPException(422, "Nie da sie pobrac danych z przyszlosci")
+    if db.execute(select(GarminAccount.user_id)).first() is None:
+        raise HTTPException(409, "Najpierw podepnij Garmina w ustawieniach.")
 
     r = _sync_row(db)
     r.requested_at = utcnow()
@@ -665,9 +676,9 @@ def sync_gaps(db: Session = Depends(get_user_db)):
             "days": days, "count": len(days)}
 
 
-@router.get("/sync/log")
+@router.get("/sync/log", dependencies=[Depends(require_owner)])
 def sync_log(db: Session = Depends(get_user_db)):
-    """Log biezacego albo ostatniego przebiegu synchronizacji."""
+    """Log biezacego albo ostatniego przebiegu synchronizacji (tylko administrator)."""
     r = _sync_row(db)
     return {"log": r.last_log or "", "running": r.running_since is not None,
             "run_from": r.run_from.isoformat() if r.run_from else None,

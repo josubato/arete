@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { CodeEntry } from "@/components/CodeEntry";
+import { CodeEntry, type Verified } from "@/components/CodeEntry";
+import { revealBib } from "@/lib/bib";
 import { api, ApiError } from "@/lib/api";
 import { hashParam } from "@/lib/safe";
 
@@ -14,9 +15,9 @@ export default function VerifyPage() {
   const [emailSet, setEmailSet] = useState(false);
   const once = useRef(false);
 
-  const done = () => {
+  const done = (r: Verified) => {
     setState("ok");
-    setTimeout(() => { window.location.href = "/dzis"; }, 1500);
+    revealBib(r.member_no, "welcome", "/dzis");
   };
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export default function VerifyPage() {
       setState("code");
       return;
     }
-    api("/api/auth/verify", { method: "POST", json: { token: t } })
+    api<Verified>("/api/auth/verify", { method: "POST", json: { token: t } })
       .then(done)
       .catch((err: ApiError) => { setState("error"); setMsg(err.message); });
   }, []);

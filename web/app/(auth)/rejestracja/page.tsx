@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CodeEntry } from "@/components/CodeEntry";
+import { revealBib } from "@/lib/bib";
 import { PasswordRules, passwordOk } from "@/components/PasswordRules";
 import { api, ApiError } from "@/lib/api";
 
@@ -49,7 +50,7 @@ export default function RegisterPage() {
           Dopóki tego nie zrobisz, nie da się zalogować.
         </p>
         <div className="mt-8">
-          <CodeEntry email={f.email} onDone={() => { window.location.href = "/dzis"; }} />
+          <CodeEntry email={f.email} onDone={(r) => revealBib(r.member_no, "welcome", "/dzis")} />
         </div>
       </div>
     );

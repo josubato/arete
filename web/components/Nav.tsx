@@ -137,6 +137,7 @@ function AccountMenu() {
             { href: `/u/${me.username}`, label: "Mój profil" },
             ...MORE,
             { href: "/ustawienia", label: "Ustawienia" },
+            ...(me.role === "owner" ? [{ href: "/admin", label: "Panel admina" }] : []),
           ].map((l) => (
             <Link key={l.href} href={l.href} onClick={() => setOpen(false)}
                   className="block px-4 py-2.5 hover:bg-track">{l.label}</Link>

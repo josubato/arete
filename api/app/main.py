@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 
 from . import models  # noqa: F401 - rejestracja modeli
 from .config import settings
+from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .routers.core import router
 from .routers.internal import router as internal_router
@@ -49,6 +50,7 @@ def health():
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(admin_router, prefix="/api")
 app.include_router(social_router, prefix="/api")
 app.include_router(internal_router, prefix="/api")
 app.include_router(router, prefix="/api")

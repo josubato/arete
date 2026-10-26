@@ -364,6 +364,8 @@ class User(Base):
     public_profile: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     watch: Mapped[str | None] = mapped_column(String(20))     # garmin, apple, polar...
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # numer startowy ("#0007") - kolejnosc potwierdzenia maila, z sekwencji (migracja 0004)
+    member_no: Mapped[int | None] = mapped_column(Integer, unique=True)
 
 
 class AuthSession(Base):

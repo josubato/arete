@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { revealBib } from "@/lib/bib";
 import { safeNext } from "@/lib/safe";
 
 export default function LoginPage() {
@@ -23,8 +24,8 @@ export default function LoginPage() {
     setErr(null);
     setBusy(true);
     try {
-      await api("/api/auth/login", { method: "POST", json: { login, password } });
-      window.location.href = next;
+      const r = await api<{ member_no: number | null }>("/api/auth/login", { method: "POST", json: { login, password } });
+      revealBib(r.member_no, "login", next);
     } catch (e) {
       const ae = e as ApiError;
       setUnverified(ae.code === "unverified");

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from .. import mailer
@@ -20,6 +20,7 @@ from ..crypto import decrypt, email_index, encrypt, new_token, normalize_email, 
 from ..db import get_db
 from ..deps import COOKIE, Principal, check_origin, current_principal
 from ..models import AuthSession, AuthToken, GarminAccount, User
+from ..services.user_messages import garmin_error
 from ..security import (
     RESERVED, USERNAME_RE, client_ip, clear, failures, hash_password, hit, limit_or_429,
     needs_rehash, password_problems, pwned_count, verify_password,
@@ -32,7 +33,8 @@ RESET_TTL = timedelta(hours=1)
 FAIL_WINDOW = timedelta(minutes=15)
 MAX_SESSIONS = 10
 SHAREABLE = {"activities", "hrv", "sleep", "rhr", "weight", "body_battery", "steps", "vo2max"}
-WATCHES = {"garmin", "apple", "polar", "suunto", "coros", "fitbit", "samsung", "other", "none"}
+# zegarki, z ktorych Arete faktycznie pobiera dane - reszta w onboardingu jako "wkrotce"
+WATCHES = {"garmin"}
 CODE_TRIES = 5          # tyle prob na jeden kod z maila, potem trzeba poprosic o nowy
 
 
@@ -102,6 +104,18 @@ def _start_session(db: Session, user: User, request: Request, response: Response
     db.commit()
     response.set_cookie(COOKIE, token, max_age=days * 86400, httponly=True,
                         secure=settings.cookie_secure, samesite="lax", path="/")
+
+
+def _confirm_email(db: Session, user: User) -> None:
+    """Potwierdzony mail = konto liczy sie naprawde i dostaje numer startowy.
+    nextval() jest atomowe, wiec rownolegle rejestracje nie dostana tego samego."""
+    user.email_verified_at = user.email_verified_at or now()
+    if user.member_no is None and user.role != "legacy":
+        user.member_no = db.execute(text("SELECT nextval('users_member_no_seq')")).scalar()
+
+
+def _welcome(user: User) -> dict:
+    return {"ok": True, "username": user.username, "member_no": user.member_no}
 
 
 def _check_password(password: str, username: str, email: str) -> None:
@@ -191,9 +205,9 @@ def verify_code(payload: CodeIn, request: Request, response: Response, db: Sessi
         raise bad
     db.execute(delete(AuthToken).where(AuthToken.user_id == user.id,
                                        AuthToken.purpose.in_(("vcode", "verify"))))
-    user.email_verified_at = user.email_verified_at or now()
+    _confirm_email(db, user)
     _start_session(db, user, request, response)
-    return {"ok": True, "username": user.username}
+    return _welcome(user)
 
 
 @router.post("/verify")
@@ -201,10 +215,9 @@ def verify(payload: TokenIn, request: Request, response: Response, db: Session =
     check_origin(request)
     limit_or_429(db, f"verify:ip:{client_ip(request)}", 30, timedelta(hours=1))
     user = _take_auth_token(db, payload.token, "verify")
-    if not user.email_verified_at:
-        user.email_verified_at = now()
+    _confirm_email(db, user)
     _start_session(db, user, request, response)
-    return {"ok": True, "username": user.username}
+    return _welcome(user)
 
 
 class EmailIn(BaseModel):
@@ -261,7 +274,8 @@ def login(payload: LoginIn, request: Request, response: Response, db: Session = 
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     _start_session(db, user, request, response)
-    return {"ok": True, "username": user.username}
+    # numer dopiero po poprawnym hasle - samo wpisanie nazwy niczego nie zdradza
+    return _welcome(user)
 
 
 @router.post("/logout")
@@ -303,7 +317,7 @@ def reset(payload: ResetIn, request: Request, response: Response, db: Session = 
     user = _take_auth_token(db, payload.token, "reset")
     _check_password(payload.password, user.username, _email_of(user))
     user.password_hash = hash_password(payload.password)
-    user.email_verified_at = user.email_verified_at or now()   # link z maila potwierdza adres
+    _confirm_email(db, user)   # link z maila potwierdza adres
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     clear(db, f"login:fail:{user.id}")
     _start_session(db, user, request, response)
@@ -328,9 +342,11 @@ def _me(db: Session, user: User) -> dict:
         "public_profile": user.public_profile,
         "watch": user.watch,
         "onboarded": user.onboarded_at is not None,
+        "member_no": user.member_no,
         "created_at": user.created_at.isoformat(),
         "garmin": ({"status": garmin.status, "linked_at": garmin.linked_at.isoformat(),
-                    "error": garmin.last_error, "mode": garmin.mode} if garmin else None),
+                    "error": garmin_error(garmin.last_error, user.role), "mode": garmin.mode}
+                   if garmin else None),
     }
 
 
