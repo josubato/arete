@@ -49,6 +49,17 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # testy migracji, RLS i przyjmowania danych (tests/test_providers_db.py) - na prawdziwym Postgresie
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: arete
+          POSTGRES_PASSWORD: arete_ci
+          POSTGRES_DB: arete_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arete" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -59,6 +70,15 @@ jobs:
       - run: pip install -r api/requirements.txt pytest
       - run: python -m pytest -q
         working-directory: api
+      - name: testy na bazie
+        working-directory: api
+        env:
+          ARETE_DB_TESTS: "1"
+          DATABASE_URL: postgresql+psycopg://arete:arete_ci@localhost:5432/arete_test
+          APP_DB_PASSWORD: arete_app_ci
+          SERVICE_TOKEN: ci-service-token
+          HIBP_CHECK: "false"
+        run: DATA_KEY=$(python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())") python -m pytest -q tests/test_providers_db.py
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - run: terraform fmt -check -recursive infra/terraform
 

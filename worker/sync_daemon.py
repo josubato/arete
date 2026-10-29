@@ -285,7 +285,8 @@ def ui_status() -> dict:
 # ---------- konta ----------
 
 def accounts() -> list[dict]:
-    r = for_user(None).get(f"{API_URL}/api/internal/garmin/accounts", timeout=20)
+    r = for_user(None).get(f"{API_URL}/api/internal/connections", params={"provider": "garmin"},
+                           timeout=20)
     r.raise_for_status()
     return [a for a in r.json() if a.get("status") == "linked"]
 
@@ -306,10 +307,10 @@ class AccountRun:
         SCRIPT_ENV.update(GARMINTOKENS=self.dir, ARETE_USER_ID=self.acc["user_id"])
         if self.personal:
             # klucz Personal API zamiast tokenow sesji; token okaziciela w self.dir
-            SCRIPT_ENV["GARMIN_PERSONAL_API_KEY"] = self.acc["tokens"]
+            SCRIPT_ENV["GARMIN_PERSONAL_API_KEY"] = self.acc["credentials"]
         else:
             c = Client()
-            c.loads(self.acc["tokens"])
+            c.loads(self.acc["credentials"])
             c.dump(self.dir)
         return self
 
@@ -325,10 +326,10 @@ class AccountRun:
             c = Client()
             c.load(self.dir)
             fresh = c.dumps()
-            if fresh != self.acc["tokens"]:
-                for_user(None).put(f"{API_URL}/api/internal/garmin/accounts/{self.acc['user_id']}",
-                                   json={"tokens": fresh, "status": "linked"}, timeout=20)
-                self.acc["tokens"] = fresh
+            if fresh != self.acc["credentials"]:
+                for_user(None).put(f"{API_URL}/api/internal/connections/garmin/{self.acc['user_id']}",
+                                   json={"credentials": fresh, "status": "linked"}, timeout=20)
+                self.acc["credentials"] = fresh
         except Exception as e:
             print(f"nie udalo sie odeslac tokenow ({self.acc['username']}): {str(e)[:80]}", flush=True)
         finally:
@@ -341,7 +342,7 @@ class AccountRun:
 def mark_broken(acc: dict, message: str) -> None:
     """Garmin odrzucil tokeny - konto musi podpiac Garmina ponownie."""
     try:
-        for_user(None).put(f"{API_URL}/api/internal/garmin/accounts/{acc['user_id']}",
+        for_user(None).put(f"{API_URL}/api/internal/connections/garmin/{acc['user_id']}",
                            json={"status": "error", "error": message[:300]}, timeout=20)
     except Exception:
         pass

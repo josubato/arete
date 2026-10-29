@@ -453,6 +453,29 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
+Testy migracji, row level security i przyjmowania danych
+(`tests/test_providers_db.py`) potrzebują pustej bazy z „test” w nazwie —
+**kasują w niej cały schemat**. W CI biegną na Postgresie z joba `test`;
+lokalnie: `ARETE_DB_TESTS=1 DATABASE_URL=...arete_test APP_DB_PASSWORD=...
+DATA_KEY=... SERVICE_TOKEN=... pytest tests/test_providers_db.py`.
+
+**Dostawcy danych (Garmin, Apple).** Każdy dzień i aktywność mają źródło:
+
+- `provider_connections` — podpięci dostawcy konta (tryb, id konta u
+  dostawcy, zaszyfrowane dane dostępowe),
+- `workouts.source` + `external_id` — aktywność jest unikalna po
+  (konto, źródło, id u dostawcy),
+- `daily_metrics_by_source` — dzień tak, jak podał go każdy dostawca;
+  `daily_metrics` to dzień **z głównego źródła** konta (zegarek z
+  onboardingu), z którego liczą analityka i silnik decyzji. Miar różnych
+  dostawców nie mieszamy — HRV Garmina (RMSSD) i Apple (SDNN) to różne liczby,
+- `raw_payloads` — surowe odpowiedzi dostawców, zaszyfrowane (przeliczenie
+  bez ponownego pobierania).
+
+Dane od dostawców zapisuje wyłącznie worker (`POST /api/metrics`,
+`POST /api/workouts` wymagają konta serwisowego) — logika w
+`api/app/services/ingest.py`.
+
 **API:** pełna, klikalna lista endpointów — <http://localhost:8000/docs>.
 Najważniejsze:
 

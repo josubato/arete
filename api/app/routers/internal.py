@@ -24,10 +24,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..crypto import decrypt, encrypt
+from ..crypto import credentials_aad, decrypt, encrypt
 from ..db import get_db, set_context
 from ..deps import Principal, current_principal, get_user_db, require_service
-from ..models import ActivityRoute, GarminAccount, GarminLinkRequest, SyncState, User, Workout
+from ..models import ActivityRoute, GarminLinkRequest, ProviderConnection, SyncState, User, Workout
+from ..schemas import Provider
 from ..security import limit_or_429
 
 router = APIRouter(tags=["garmin"])
@@ -38,10 +39,6 @@ MAX_WAIT_S = 25          # load balancer ma limit 60 s na odpowiedz
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _tokens_aad(user_id) -> str:
-    return f"garmin-tokens:{user_id}"
 
 
 def _link_aad(req_id) -> str:
@@ -112,7 +109,8 @@ def garmin_link_mfa(req_id: uuid.UUID, payload: MfaIn, p: Principal = Depends(cu
 @router.delete("/garmin")
 def garmin_unlink(p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
     """Odpina Garmina (kasuje tokeny). Pobrane dane zostaja."""
-    db.execute(delete(GarminAccount).where(GarminAccount.user_id == p.user_id))
+    db.execute(delete(ProviderConnection).where(ProviderConnection.user_id == p.user_id,
+                                                ProviderConnection.provider == "garmin"))
     db.commit()
     return {"ok": True}
 
@@ -174,7 +172,7 @@ def link_result(req_id: uuid.UUID, payload: LinkResultIn, db: Session = Depends(
     if payload.state == "linked":
         if not payload.tokens:
             raise HTTPException(422, "Brak tokenów")
-        _save_tokens(db, req.user_id, payload.tokens, "linked", None, req.mode)
+        _save_credentials(db, req.user_id, "garmin", payload.tokens, req.mode)
         days = req.sync_days
         db.commit()
         # pierwsza synchronizacja: tyle dni wstecz, ile wybrano przy podpinaniu
@@ -188,27 +186,56 @@ def link_result(req_id: uuid.UUID, payload: LinkResultIn, db: Session = Depends(
     return {"ok": True}
 
 
-def _save_tokens(db: Session, user_id, tokens: str, status: str, error: str | None,
-                 mode: str = "full") -> None:
-    acc = db.get(GarminAccount, user_id)
-    if acc is None:
-        acc = GarminAccount(user_id=user_id, tokens_enc="", status=status)
-        db.add(acc)
-    acc.mode = mode
-    acc.tokens_enc = encrypt(tokens, aad=_tokens_aad(user_id))
-    acc.status, acc.last_error, acc.updated_at = status, error, now()
+def _save_credentials(db: Session, user_id, provider: str, credentials: str, mode: str) -> None:
+    conn = db.get(ProviderConnection, (user_id, provider))
+    if conn is None:
+        conn = ProviderConnection(user_id=user_id, provider=provider)
+        db.add(conn)
+    conn.mode = mode
+    conn.credentials_enc = encrypt(credentials, aad=credentials_aad(provider, user_id))
+    conn.status, conn.last_error, conn.updated_at = "linked", None, now()
+
+
+@router.get("/internal/connections", dependencies=[Depends(require_service)])
+def connections(provider: Provider, db: Session = Depends(get_db)):
+    """Podpieci dostawcy z danymi dostepowymi - worker synchronizuje ich po kolei."""
+    _service_db(db)
+    rows = db.execute(select(ProviderConnection, User.username, User.role)
+                      .join(User, User.id == ProviderConnection.user_id)
+                      .where(ProviderConnection.provider == provider,
+                             User.email_verified_at.is_not(None))).all()
+    return [{"user_id": str(c.user_id), "username": username, "role": role, "status": c.status,
+             "provider": c.provider, "mode": c.mode,
+             "credentials": (decrypt(c.credentials_enc, aad=credentials_aad(provider, c.user_id))
+                             if c.credentials_enc else None)}
+            for c, username, role in rows]
 
 
 @router.get("/internal/garmin/accounts", dependencies=[Depends(require_service)])
-def accounts(db: Session = Depends(get_db)):
-    """Podpiete Garminy z tokenami - worker synchronizuje je po kolei."""
+def garmin_accounts(db: Session = Depends(get_db)):
+    """Dawna sciezka workera (do usuniecia razem z garmin_accounts) - tokeny pod `tokens`."""
+    return [{**c, "tokens": c["credentials"]} for c in connections("garmin", db)]
+
+
+class ConnectionUpdateIn(BaseModel):
+    credentials: str | None = Field(default=None, max_length=20000)
+    status: str = Field(default="linked", pattern=r"^(linked|error)$")
+    error: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/internal/connections/{provider}/{user_id}", dependencies=[Depends(require_service)])
+def connection_update(provider: Provider, user_id: uuid.UUID, payload: ConnectionUpdateIn,
+                      db: Session = Depends(get_db)):
+    """Odswiezone dane dostepowe po przebiegu albo blad (np. dostawca uniewaznil sesje)."""
     _service_db(db)
-    rows = db.execute(select(GarminAccount, User.username, User.role)
-                      .join(User, User.id == GarminAccount.user_id)
-                      .where(User.email_verified_at.is_not(None))).all()
-    return [{"user_id": str(a.user_id), "username": username, "role": role, "status": a.status,
-             "mode": a.mode, "tokens": decrypt(a.tokens_enc, aad=_tokens_aad(a.user_id))}
-            for a, username, role in rows]
+    conn = db.get(ProviderConnection, (user_id, provider))
+    if not conn:
+        raise HTTPException(404, "Dostawca nie jest podpięty")
+    if payload.credentials:
+        conn.credentials_enc = encrypt(payload.credentials, aad=credentials_aad(provider, user_id))
+    conn.status, conn.last_error, conn.updated_at = payload.status, payload.error, now()
+    db.commit()
+    return {"ok": True}
 
 
 class TokensIn(BaseModel):
@@ -218,17 +245,10 @@ class TokensIn(BaseModel):
 
 
 @router.put("/internal/garmin/accounts/{user_id}", dependencies=[Depends(require_service)])
-def account_update(user_id: uuid.UUID, payload: TokensIn, db: Session = Depends(get_db)):
-    """Odswiezone tokeny po przebiegu albo blad (np. Garmin uniewaznil sesje)."""
-    _service_db(db)
-    acc = db.get(GarminAccount, user_id)
-    if not acc:
-        raise HTTPException(404, "Garmin nie jest podpięty")
-    if payload.tokens:
-        acc.tokens_enc = encrypt(payload.tokens, aad=_tokens_aad(user_id))
-    acc.status, acc.last_error, acc.updated_at = payload.status, payload.error, now()
-    db.commit()
-    return {"ok": True}
+def garmin_account_update(user_id: uuid.UUID, payload: TokensIn, db: Session = Depends(get_db)):
+    """Dawna sciezka workera (do usuniecia razem z garmin_accounts)."""
+    return connection_update("garmin", user_id, ConnectionUpdateIn(
+        credentials=payload.tokens, status=payload.status, error=payload.error), db)
 
 
 class ImportIn(BaseModel):
@@ -245,20 +265,21 @@ def import_owner(payload: ImportIn, db: Session = Depends(get_db)):
     if not owner:
         raise HTTPException(409, "Brak właściciela - najpierw python -m app.cli adopt-legacy")
     _service_db(db)
-    if db.get(GarminAccount, owner.id):
+    if db.get(ProviderConnection, (owner.id, "garmin")):
         return {"imported": False}
-    _save_tokens(db, owner.id, payload.tokens, "linked", None)
+    _save_credentials(db, owner.id, "garmin", payload.tokens, "full")
     db.commit()
     return {"imported": True}
 
 
 # ---------- trasy aktywnosci (worker w imieniu konta) ----------
 
-@router.get("/workouts/route-ids")
-def route_ids(db: Session = Depends(get_user_db)):
-    """garmin_activity_id aktywnosci, ktore maja juz trase - worker nie pobiera ich drugi raz."""
-    rows = db.execute(select(Workout.garmin_activity_id)
-                      .join(ActivityRoute, ActivityRoute.workout_id == Workout.id)).scalars().all()
+@router.get("/workouts/route-ids", dependencies=[Depends(require_service)])
+def route_ids(source: Provider = "garmin", db: Session = Depends(get_user_db)):
+    """Id u dostawcy aktywnosci, ktore maja juz trase - worker nie pobiera ich drugi raz."""
+    rows = db.execute(select(Workout.external_id)
+                      .join(ActivityRoute, ActivityRoute.workout_id == Workout.id)
+                      .where(Workout.source == source)).scalars().all()
     return [r for r in rows if r]
 
 
@@ -266,9 +287,16 @@ class RouteIn(BaseModel):
     points: list[list[float]] = Field(min_length=2, max_length=2000)
 
 
-@router.put("/workouts/by-garmin/{garmin_activity_id}/route")
-def put_route(garmin_activity_id: str, payload: RouteIn, db: Session = Depends(get_user_db)):
-    w = db.execute(select(Workout).where(Workout.garmin_activity_id == garmin_activity_id)).scalar_one_or_none()
+@router.put("/workouts/by-garmin/{garmin_activity_id}/route", dependencies=[Depends(require_service)])
+def put_route_garmin(garmin_activity_id: str, payload: RouteIn, db: Session = Depends(get_user_db)):
+    """Dawna sciezka workera."""
+    return put_route("garmin", garmin_activity_id, payload, db)
+
+
+@router.put("/workouts/by-source/{source}/{external_id}/route", dependencies=[Depends(require_service)])
+def put_route(source: Provider, external_id: str, payload: RouteIn, db: Session = Depends(get_user_db)):
+    w = db.execute(select(Workout).where(Workout.source == source,
+                                         Workout.external_id == external_id)).scalar_one_or_none()
     if not w:
         raise HTTPException(404, "Nie ma takiej aktywności")
     pts = [[round(p[0], 6), round(p[1], 6)] for p in payload.points

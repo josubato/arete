@@ -48,7 +48,8 @@ def daily_payloads(c: GarminPersonalApiClient, start: date, end: date) -> dict[s
         d = s.get("calendarDate")
         if not d:
             continue
-        p = out.setdefault(d, {"date": d})
+        p = out.setdefault(d, {"date": d, "source": "garmin"})
+        p.setdefault("raw", {})["summary"] = s
         steps = ((s.get("movement") or {}).get("steps") or {}).get("value")
         kcal = s.get("calories") or {}
         hr = s.get("heartRate") or {}
@@ -67,12 +68,14 @@ def daily_payloads(c: GarminPersonalApiClient, start: date, end: date) -> dict[s
         d = w.get("summaryDate") or w.get("calendarDate")
         grams = ((w.get("latestWeight") or {}).get("weight")) or w.get("weight")
         if d and grams:
-            out.setdefault(d, {"date": d})["weight_kg"] = round(grams / 1000, 2)
+            p = out.setdefault(d, {"date": d, "source": "garmin"})
+            p["weight_kg"] = round(grams / 1000, 2)
+            p.setdefault("raw", {})["weight"] = w
 
     d = start
     while d <= end:
         iso = d.isoformat()
-        p = out.setdefault(iso, {"date": iso})
+        p = out.setdefault(iso, {"date": iso, "source": "garmin"})
         sleep = safe(c.get_daily_sleep, d, default={}) or {}
         if sleep.get("sleepTimeSeconds"):
             p["sleep_hours"] = round(sleep["sleepTimeSeconds"] / 3600, 2)
@@ -82,6 +85,8 @@ def daily_payloads(c: GarminPersonalApiClient, start: date, end: date) -> dict[s
         if overall:
             p["sleep_score"] = int(overall)
         hrv = safe(c.get_daily_hrv, d, default={}) or {}
+        if sleep or hrv:
+            p.setdefault("raw", {}).update(sleep=sleep, hrv=hrv)
         last = (hrv.get("hrvSummary") or {}).get("lastNightAvg")
         if last:
             p["hrv_overnight_ms"] = last
@@ -135,14 +140,15 @@ def main() -> None:
         saved = 0
         for iso in sorted(days):
             p = days[iso]
-            if len(p) > 1:
+            if any(k not in ("date", "source", "raw") for k in p):
                 r = api.post(f"{API_URL}/api/metrics", json=p, timeout=20)
                 if r.ok:
                     saved += 1
         print(f"Metryki: zapisano {saved} dni")
 
         try:
-            have_route = set(api.get(f"{API_URL}/api/workouts/route-ids", timeout=20).json())
+            have_route = set(api.get(f"{API_URL}/api/workouts/route-ids", params={"source": "garmin"},
+                                     timeout=20).json())
         except Exception:  # noqa: BLE001
             have_route = set()
         routes_left = MAX_ROUTES_PER_RUN
@@ -160,16 +166,17 @@ def main() -> None:
             payload = parse_activity(a)
             if not payload:
                 continue
-            r = api.post(f"{API_URL}/api/workouts", json=payload, timeout=20)
+            r = api.post(f"{API_URL}/api/workouts", json={**payload, "raw": a}, timeout=20)
             if not r.ok:
                 continue
             n += 1
-            gid = payload["garmin_activity_id"]
+            gid = payload["external_id"]
             if has_gps(a) and gid not in have_route and routes_left > 0:
                 routes_left -= 1
                 pts = route_from_fit(c, gid)
                 if pts:
-                    api.put(f"{API_URL}/api/workouts/by-garmin/{gid}/route", json={"points": pts}, timeout=20)
+                    api.put(f"{API_URL}/api/workouts/by-source/garmin/{gid}/route",
+                            json={"points": pts}, timeout=20)
                 time.sleep(1.0)
         print(f"Zapisano {n} aktywnosci.")
 

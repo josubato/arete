@@ -45,9 +45,11 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
     iso = day.isoformat()
     print(f"{prefix}Sync {iso}...")
 
-    payload: dict = {"date": iso}
+    payload: dict = {"date": iso, "source": "garmin"}
+    # surowe odpowiedzi Garmina - API trzyma je zaszyfrowane (przeliczenie bez ponownego pobierania)
+    raw: dict = {}
 
-    sleep = safe(client.get_sleep_data, iso, default={}) or {}
+    sleep = raw["sleep"] = safe(client.get_sleep_data, iso, default={}) or {}
     daily_sleep = (sleep.get("dailySleepDTO") or {})
     if daily_sleep.get("sleepTimeSeconds"):
         payload["sleep_hours"] = round(daily_sleep["sleepTimeSeconds"] / 3600, 2)
@@ -58,12 +60,12 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
     if daily_sleep.get("deepSleepSeconds"):
         payload["sleep_deep_min"] = int(daily_sleep["deepSleepSeconds"] / 60)
 
-    hrv = safe(client.get_hrv_data, iso, default={}) or {}
+    hrv = raw["hrv"] = safe(client.get_hrv_data, iso, default={}) or {}
     hrv_summary = hrv.get("hrvSummary") or {}
     if hrv_summary.get("lastNightAvg"):
         payload["hrv_overnight_ms"] = hrv_summary["lastNightAvg"]
 
-    stats = safe(client.get_stats, iso, default={}) or {}
+    stats = raw["stats"] = safe(client.get_stats, iso, default={}) or {}
     if stats.get("restingHeartRate"):
         payload["rhr"] = stats["restingHeartRate"]
     if stats.get("totalKilocalories"):
@@ -77,7 +79,7 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
     # UWAGA: bodyBatteryMostRecentValue to OSTATNI odczyt dnia (wieczorny),
     # nie poranny. Bierzemy maksimum z przebiegu dobowego - po nocy regeneracji
     # szczyt wypada rano tuz po przebudzeniu.
-    bb = safe(client.get_body_battery, iso, iso, default=None)
+    bb = raw["body_battery"] = safe(client.get_body_battery, iso, iso, default=None)
     bb_morning = None
     if bb and isinstance(bb, list) and bb:
         readings = (bb[0] or {}).get("bodyBatteryValuesArray") or []
@@ -93,14 +95,14 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
         payload["body_battery_evening"] = stats["bodyBatteryMostRecentValue"]
 
     # VO2max biegowy - Garmin aktualizuje go po biegach, nie codziennie
-    vo2 = safe(client.get_max_metrics, iso, default=None)
+    vo2 = raw["max_metrics"] = safe(client.get_max_metrics, iso, default=None)
     if isinstance(vo2, list) and vo2:
         generic = (vo2[0] or {}).get("generic") or {}
         val = generic.get("vo2MaxPreciseValue") or generic.get("vo2MaxValue")
         if val:
             payload["vo2max_running"] = round(float(val), 1)
 
-    status = safe(client.get_training_status, iso, default={}) or {}
+    status = raw["training_status"] = safe(client.get_training_status, iso, default={}) or {}
     latest = (status.get("mostRecentTrainingStatus") or {}).get("latestTrainingStatusData") or {}
     for _, v in latest.items():
         if v.get("trainingStatusFeedbackPhrase"):
@@ -127,6 +129,7 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
     if preds is None and day == date.today():
         preds = safe(client.get_race_predictions, default=None)
 
+    raw["race_predictions"] = preds
     if isinstance(preds, dict):
         for src, dst in [("time5K", "race_pred_5k_s"), ("time10K", "race_pred_10k_s"),
                          ("timeHalfMarathon", "race_pred_half_s"),
@@ -135,9 +138,9 @@ def sync_day(client: Garmin, day: date, prefix: str = "") -> None:
             if v:
                 payload[dst] = int(v)
 
-    r = api.post(f"{API_URL}/api/metrics", json=payload, timeout=15)
+    r = api.post(f"{API_URL}/api/metrics", json={**payload, "raw": raw}, timeout=15)
     r.raise_for_status()
-    print(f"  zapisano: {sorted(k for k in payload if k != 'date')}")
+    print(f"  zapisano: {sorted(k for k in payload if k not in ('date', 'source'))}")
 
 
 def build_day_list() -> list[date]:

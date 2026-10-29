@@ -6,13 +6,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import by_date
-from ..deps import Principal, current_principal, get_user_db, require_owner
-from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, GarminAccount, ShiftSchedule,
+from ..deps import Principal, current_principal, get_user_db, require_owner, require_service
+from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, ProviderConnection, ShiftSchedule,
                       ShiftType, SyncState, TrainingSurvey, UserProfile, Workout, WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
-                       MeasurementOut, MetricsIn, MetricsOut, ProfileIn, ProfileOut,
-                       RecommendationOut, ShiftIn, WorkoutIn, WorkoutOut)
+                       MeasurementOut, MetricsIngest, MetricsOut, ProfileIn, ProfileOut,
+                       RecommendationOut, ShiftIn, WorkoutIngest, WorkoutOut)
 from ..services import decision_engine as engine
+from ..services import ingest
 from ..services import user_messages as msg
 from ..timeutil import local_today, utcnow
 
@@ -43,17 +44,16 @@ def upsert_profile(payload: ProfileIn, db: Session = Depends(get_user_db)):
 
 # ---------- metryki dzienne ----------
 
-@router.post("/metrics", response_model=MetricsOut)
-def upsert_metrics(payload: MetricsIn, db: Session = Depends(get_user_db)):
-    row = by_date(db, DailyMetrics, payload.date)
-    if row is None:
-        row = DailyMetrics(date=payload.date)
-        db.add(row)
-    for k, v in payload.model_dump(exclude={"date"}).items():
-        if v is not None:
-            setattr(row, k, v)
-    # metryki zapisuje tylko demon - kazdy zapis to swieze pobranie dnia
-    row.fetched_at = utcnow()
+@router.post("/metrics", response_model=MetricsOut, dependencies=[Depends(require_service)])
+def upsert_metrics(payload: MetricsIngest, db: Session = Depends(get_user_db)):
+    """
+    Dzien od dostawcy - tylko worker (przegladarka nie wpisze sobie krokow do
+    rankingu). Kazdy zapis to swieze pobranie dnia (fetched_at).
+    """
+    values = payload.model_dump(exclude={"date", "source", "raw"})
+    row = ingest.save_daily(db, payload.source, payload.date, values)
+    if payload.raw is not None:
+        ingest.save_raw(db, payload.source, "daily", payload.date.isoformat(), payload.raw)
     db.commit()
     db.refresh(row)
     return row
@@ -205,22 +205,13 @@ def recommendation_today(p: Principal = Depends(current_principal), db: Session 
 
 # ---------- treningi / aktywnosci ----------
 
-@router.post("/workouts", response_model=WorkoutOut)
-def upsert_workout(payload: WorkoutIn, db: Session = Depends(get_user_db)):
-    """Idempotentne po garmin_activity_id - ponowny sync nie duplikuje."""
-    row = None
-    if payload.garmin_activity_id:
-        row = db.execute(
-            select(Workout).where(Workout.garmin_activity_id == payload.garmin_activity_id)
-        ).scalars().first()
-    if row is None:
-        row = Workout(date=payload.date, type=WorkoutType(payload.type))
-        db.add(row)
-    data = payload.model_dump(exclude={"type"})
-    for k, v in data.items():
-        if v is not None:
-            setattr(row, k, v)
-    row.type = WorkoutType(payload.type)
+@router.post("/workouts", response_model=WorkoutOut, dependencies=[Depends(require_service)])
+def upsert_workout(payload: WorkoutIngest, db: Session = Depends(get_user_db)):
+    """Aktywnosc od dostawcy (tylko worker). Idempotentne po (source, external_id)."""
+    values = payload.model_dump(exclude={"source", "external_id", "garmin_activity_id", "raw"})
+    row = ingest.save_workout(db, payload.source, payload.external_id, values)
+    if payload.raw is not None:
+        ingest.save_raw(db, payload.source, "activity", payload.external_id, payload.raw)
     db.commit()
     db.refresh(row)
     return row
@@ -367,7 +358,7 @@ def plan_push_manifest(days: int = 7, db: Session = Depends(get_user_db)):
 @router.post("/plan/push-request")
 def plan_push_request(days: int = 7, db: Session = Depends(get_user_db)):
     """Zgloszenie wysylki planu na zegarek - podejmuje je demon (worker)."""
-    if db.execute(select(GarminAccount.mode)).scalar_one_or_none() != "full":
+    if _garmin_mode(db) != "full":
         raise HTTPException(409, "Wysyłka na zegarek wymaga podpięcia Garmina loginem (tryb pełny).")
     r = _sync_row(db)
     r.push_requested_at = utcnow()
@@ -560,6 +551,11 @@ def _sync_row(db: Session) -> SyncState:
     return row
 
 
+def _garmin_mode(db: Session) -> str | None:
+    return db.execute(select(ProviderConnection.mode)
+                      .where(ProviderConnection.provider == "garmin")).scalar_one_or_none()
+
+
 @router.get("/sync/status")
 def sync_status(p: Principal = Depends(current_principal), db: Session = Depends(get_user_db)):
     """
@@ -567,7 +563,7 @@ def sync_status(p: Principal = Depends(current_principal), db: Session = Depends
     bledy workera tylko dla administratora - reszta dostaje zdanie po ludzku.
     """
     r = _sync_row(db)
-    garmin = db.execute(select(GarminAccount.mode)).scalar_one_or_none()
+    garmin = _garmin_mode(db)
     now = utcnow()
 
     def iso(v):
@@ -626,7 +622,9 @@ def sync_request(date_from: date | None = None, date_to: date | None = None,
         raise HTTPException(422, "Data poczatkowa jest pozniejsza niz koncowa")
     if (date_from and date_from > today) or (date_to and date_to > today):
         raise HTTPException(422, "Nie da sie pobrac danych z przyszlosci")
-    if db.execute(select(GarminAccount.user_id)).first() is None:
+    # synchronizacje na zadanie robi worker, a ten pobiera dane z Garmina
+    # (Apple wysyla je sam z telefonu)
+    if _garmin_mode(db) is None:
         raise HTTPException(409, "Najpierw podepnij Garmina w ustawieniach.")
 
     r = _sync_row(db)

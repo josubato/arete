@@ -228,7 +228,7 @@ def match_completed(db: Session, tolerance_days: int = 1) -> dict:
             continue
         a = cands[0]
         used.add(a.id)
-        p.matched_activity_id = a.garmin_activity_id or str(a.id)
+        p.matched_activity_id = a.external_id or str(a.id)
         want = kind_of(p)
         if want in ("strength_a", "strength_b"):
             got = classify_strength(a, pushed_kinds)
@@ -300,7 +300,7 @@ def plan_status(db: Session) -> dict:
     if current_week:
         ws = date.fromisoformat(current_week["start"])
         we = date.fromisoformat(current_week["end"])
-        done_titles = {a.garmin_activity_id: a.title for a in db.execute(
+        done_titles = {a.external_id: a.title for a in db.execute(
             select(Workout).where(Workout.planned.is_(False),
                                   Workout.date >= ws - timedelta(days=1),
                                   Workout.date <= we + timedelta(days=1))

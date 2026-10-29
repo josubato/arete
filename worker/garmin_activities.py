@@ -10,7 +10,8 @@ Uzycie:
   python garmin_activities.py --from 2026-05-01 --to 2026-08-31
   python garmin_activities.py --days 30 --with-zones   # + strefy tetna (wolniejsze)
 
-Zapis idempotentny po garmin_activity_id - ponowne uruchomienie nie duplikuje.
+Zapis idempotentny po (source, external_id) - ponowne uruchomienie nie duplikuje.
+Surowa odpowiedz Garmina idzie razem z aktywnoscia (API trzyma ja zaszyfrowana).
 Aktywnosci z GPS dostaja trase (do feedu i mapy) - raz, przy pierwszym pobraniu.
 """
 import math
@@ -74,6 +75,9 @@ def parse_activity(a: dict) -> dict | None:
         "date": day,
         "type": map_type(type_key),
         "activity_type": type_key[:40] or None,
+        "source": "garmin",
+        "external_id": str(a.get("activityId")),
+        # dla instancji API sprzed migracji 0006 (wymiana maszyn) - do usuniecia
         "garmin_activity_id": str(a.get("activityId")),
         "title": (a.get("activityName") or type_key or "Aktywnosc")[:200],
         "completed": True,
@@ -237,7 +241,8 @@ def main():
     saved, skipped, failed = 0, 0, []
     by_type: dict[str, int] = {}
     try:
-        have_route = set(api.get(f"{API_URL}/api/workouts/route-ids", timeout=20).json())
+        have_route = set(api.get(f"{API_URL}/api/workouts/route-ids", params={"source": "garmin"},
+                                 timeout=20).json())
     except Exception:
         have_route = set()
     routes_left = MAX_ROUTES_PER_RUN
@@ -249,13 +254,13 @@ def main():
             continue
 
         if with_zones and payload["type"] == "run":
-            z = fetch_zones(client, payload["garmin_activity_id"])
+            z = fetch_zones(client, payload["external_id"])
             if z:
                 payload["zone_distribution"] = z
             time.sleep(1.0)
 
         try:
-            r = api.post(f"{API_URL}/api/workouts", json=payload, timeout=20)
+            r = api.post(f"{API_URL}/api/workouts", json={**payload, "raw": a}, timeout=20)
             r.raise_for_status()
             saved += 1
             by_type[payload["type"]] = by_type.get(payload["type"], 0) + 1
@@ -263,18 +268,18 @@ def main():
             hr = f"{payload.get('avg_hr')} bpm" if payload.get("avg_hr") else "-"
             print(f"[{i}/{len(activities)}] {payload['date']} {payload['type']:9} {dist:>9} {hr:>8}  {payload['title'][:40]}")
         except Exception as e:
-            failed.append(payload.get("garmin_activity_id"))
+            failed.append(payload.get("external_id"))
             print(f"[{i}/{len(activities)}] BLAD {payload['date']}: {str(e)[:100]}")
             continue
 
         # trasa do feedu i mapy - jedno dodatkowe zapytanie, tylko gdy jej jeszcze nie mamy
-        gid = payload["garmin_activity_id"]
+        gid = payload["external_id"]
         if has_gps(a) and gid not in have_route and routes_left > 0:
             routes_left -= 1
             pts = fetch_route(client, gid)
             if pts:
                 try:
-                    api.put(f"{API_URL}/api/workouts/by-garmin/{gid}/route",
+                    api.put(f"{API_URL}/api/workouts/by-source/garmin/{gid}/route",
                             json={"points": pts}, timeout=20).raise_for_status()
                     print(f"    trasa: {len(pts)} punktow")
                 except Exception as e:

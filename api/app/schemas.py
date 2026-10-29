@@ -1,7 +1,11 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# dostawcy danych (services/ingest.PROVIDERS)
+Provider = Literal["garmin", "apple"]
 
 
 class ProfileIn(BaseModel):
@@ -43,8 +47,15 @@ class MetricsIn(BaseModel):
     race_pred_marathon_s: int | None = None
 
 
+class MetricsIngest(MetricsIn):
+    """Dzien od dostawcy (worker, aplikacja iOS). Stare workery nie podaja zrodla - to Garmin."""
+    source: Provider = "garmin"
+    raw: dict | None = None
+
+
 class MetricsOut(MetricsIn):
     model_config = ConfigDict(from_attributes=True)
+    source: str | None = None
 
 
 class ShiftIn(BaseModel):
@@ -67,6 +78,8 @@ class RecommendationOut(BaseModel):
 class WorkoutIn(BaseModel):
     date: date
     type: str  # run|strength|mobility|other
+    source: str = "arete"
+    external_id: str | None = Field(default=None, max_length=128)
     garmin_activity_id: str | None = None
     garmin_workout_id: str | None = None
     title: str | None = None
@@ -92,6 +105,21 @@ class WorkoutIn(BaseModel):
     # feed: dokladny start i sport wg Garmina (running, cycling, walking...)
     start_time: datetime | None = None
     activity_type: str | None = None
+
+
+class WorkoutIngest(WorkoutIn):
+    """Aktywnosc od dostawcy. Stare workery podaja tylko garmin_activity_id."""
+    type: Literal["run", "strength", "mobility", "other"]
+    source: Provider = "garmin"
+    raw: dict | None = None
+
+    @model_validator(mode="after")
+    def _legacy_garmin_id(self):
+        if self.external_id is None and self.source == "garmin":
+            self.external_id = self.garmin_activity_id
+        if not self.external_id:
+            raise ValueError("external_id jest wymagane")
+        return self
 
 
 class WorkoutOut(WorkoutIn):
