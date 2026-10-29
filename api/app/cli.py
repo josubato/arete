@@ -19,7 +19,7 @@ import uuid
 
 from sqlalchemy import text
 
-from .crypto import email_index, encrypt, normalize_email
+from .crypto import credentials_aad, decrypt, email_index, encrypt, normalize_email
 from .db import admin_engine
 from .security import RESERVED, USERNAME_RE, hash_password, password_problems, pwned_count
 
@@ -40,10 +40,13 @@ def adopt_legacy(username: str) -> None:
       - dni metryk: wiersze z obu kont skladane pole po polu (nowe wygrywa,
         puste uzupelnia stare - np. VO2max i prognozy, ktorych nie daje
         Personal API); dni tylko ze starego konta dochodza w calosci,
-      - aktywnosci: stare dochodza, jesli tej samej (garmin_activity_id)
+      - aktywnosci: stare dochodza, jesli tej samej (source, external_id)
         nowe konto jeszcze nie ma; trasy ida za aktywnosciami,
       - plan, profil, pomiary, treningi z Kreatora, grafik zmian: ze starego,
-      - podpiecie Garmina i stan synchronizacji: zostaja z nowego konta.
+      - dni wg dostawcy: stare dochodza tam, gdzie nowe ich nie ma; surowe
+        dane starego konta przepadaja (szyfrogram jest zwiazany z kontem,
+        a worker pobierze je ponownie),
+      - podpiecie dostawcow i stan synchronizacji: zostaja z nowego konta.
     """
     with admin_engine.begin() as conn:
         user = conn.execute(text("SELECT id, email_verified_at FROM users WHERE username = :u"),
@@ -61,7 +64,7 @@ def adopt_legacy(username: str) -> None:
             print(f"  {label}: {n}")
 
         # dni metryk: najpierw uzupelnienie wspolnych dni, potem reszta starych
-        cols = [c for c in _columns(conn, "daily_metrics") if c not in ("user_id", "date")]
+        cols = [c for c in _columns(conn, "daily_metrics") if c not in ("user_id", "date", "source")]
         sets = ", ".join(f"{c} = COALESCE(n.{c}, o.{c})" for c in cols)
         run("daily_metrics (uzupelnione pola)", f"""
             UPDATE daily_metrics n SET {sets} FROM daily_metrics o
@@ -74,11 +77,18 @@ def adopt_legacy(username: str) -> None:
                 UPDATE {t} o SET user_id = :u WHERE o.user_id = :l
                   AND NOT EXISTS (SELECT 1 FROM {t} n WHERE n.user_id = :u AND n.date = o.date)""")
 
-        # aktywnosci: plan (bez garmin_activity_id) i te, ktorych nowe konto nie ma
+        run("daily_metrics_by_source", """
+            UPDATE daily_metrics_by_source o SET user_id = :u WHERE o.user_id = :l
+              AND NOT EXISTS (SELECT 1 FROM daily_metrics_by_source n
+                              WHERE n.user_id = :u AND n.source = o.source AND n.date = o.date)""")
+
+        # aktywnosci: plan (bez external_id) i te, ktorych nowe konto nie ma
         run("workouts", """
             UPDATE workouts o SET user_id = :u WHERE o.user_id = :l
-              AND (o.garmin_activity_id IS NULL OR NOT EXISTS (
-                SELECT 1 FROM workouts n WHERE n.user_id = :u AND n.garmin_activity_id = o.garmin_activity_id))""")
+              AND (o.external_id IS NULL OR NOT EXISTS (
+                SELECT 1 FROM workouts n WHERE n.user_id = :u AND n.source = o.source
+                                           AND n.external_id = o.external_id))"""
+        )
         run("activity_routes", """
             UPDATE activity_routes r SET user_id = :u
             WHERE r.user_id = :l AND EXISTS (SELECT 1 FROM workouts w WHERE w.id = r.workout_id AND w.user_id = :u)""")
@@ -92,9 +102,19 @@ def adopt_legacy(username: str) -> None:
         for t in ("training_plans", "nutrition_log", "body_measurements", "custom_workouts"):
             run(t, f"UPDATE {t} SET user_id = :u WHERE user_id = :l")
 
-        # Garmin i synchronizacja - z nowego konta; stare przechodzi tylko, gdy nowe nie ma
-        run("garmin_accounts", """UPDATE garmin_accounts SET user_id = :u WHERE user_id = :l
-                                  AND NOT EXISTS (SELECT 1 FROM garmin_accounts WHERE user_id = :u)""")
+        # dostawcy i synchronizacja - z nowego konta; stare przechodzi tylko, gdy nowe nie ma.
+        # Dane dostepowe sa zwiazane z kontem (AAD), wiec przeszyfrowujemy je dla nowego.
+        old = conn.execute(text("""
+            SELECT provider, credentials_enc FROM provider_connections o WHERE o.user_id = :l
+              AND NOT EXISTS (SELECT 1 FROM provider_connections n
+                              WHERE n.user_id = :u AND n.provider = o.provider)"""), p).all()
+        for provider, enc in old:
+            fresh = (encrypt(decrypt(enc, aad=credentials_aad(provider, LEGACY_ID)),
+                             aad=credentials_aad(provider, user.id)) if enc else None)
+            conn.execute(text("""UPDATE provider_connections SET user_id = :u, credentials_enc = :c
+                                 WHERE user_id = :l AND provider = :pr"""),
+                         {**p, "c": fresh, "pr": provider})
+        print(f"  provider_connections: {len(old)}")
         run("sync_state", """UPDATE sync_state SET user_id = :u WHERE user_id = :l
                              AND NOT EXISTS (SELECT 1 FROM sync_state WHERE user_id = :u)""")
 

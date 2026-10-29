@@ -79,14 +79,11 @@ class UserProfile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class DailyMetrics(Base):
-    __tablename__ = "daily_metrics"
-
-    # wlasciciel wiersza (razem z data tworzy klucz). Izolacji miedzy kontami
-    # pilnuje tez sam Postgres - row level security z migracji 0002.
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    date: Mapped[date] = mapped_column(Date, primary_key=True)
+class MetricValues:
+    """
+    Wartosci dzienne - wspolne dla wiersza rozstrzygnietego (DailyMetrics)
+    i wierszy od poszczegolnych dostawcow (DailyMetricsBySource).
+    """
     weight_kg: Mapped[float | None] = mapped_column(Numeric(5, 2))
     sleep_score: Mapped[int | None]
     sleep_hours: Mapped[float | None] = mapped_column(Numeric(4, 2))
@@ -105,15 +102,47 @@ class DailyMetrics(Base):
     acute_load: Mapped[float | None] = mapped_column(Numeric(6, 1))
     chronic_load: Mapped[float | None] = mapped_column(Numeric(6, 1))
     notes: Mapped[str | None] = mapped_column(Text)
-    sync_status: Mapped[SyncStatus] = mapped_column(Enum(SyncStatus), default=SyncStatus.ok)
     # prognozy Garmina na dany dzien, w sekundach
     race_pred_5k_s: Mapped[int | None]
     race_pred_10k_s: Mapped[int | None]
     race_pred_half_s: Mapped[int | None]
     race_pred_marathon_s: Mapped[int | None]
-    # kiedy demon ostatnio pobral ten dzien z Garmina - dzien pobrany przed
+    # kiedy demon ostatnio pobral ten dzien od dostawcy - dzien pobrany przed
     # jego koncem (np. rano) ma niepelne kroki, kalorie i Body Battery
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# pola z wartosciami (bez klucza i znacznika pobrania) - kopiowane miedzy tabelami
+METRIC_FIELDS = tuple(k for k in MetricValues.__annotations__ if k != "fetched_at")
+
+
+class DailyMetrics(MetricValues, Base):
+    """
+    Dzien uzytkownika, z ktorego licza analityka i silnik decyzji. Trafiaja tu
+    tylko dane z glownego zrodla konta (services/ingest.py) - miary roznych
+    dostawcow nie sa porownywalne (HRV: Garmin RMSSD, Apple SDNN), wiec ich
+    nie mieszamy. Wszystko od wszystkich dostawcow lezy w DailyMetricsBySource.
+    """
+    __tablename__ = "daily_metrics"
+
+    # wlasciciel wiersza (razem z data tworzy klucz). Izolacji miedzy kontami
+    # pilnuje tez sam Postgres - row level security z migracji 0002.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    sync_status: Mapped[SyncStatus] = mapped_column(Enum(SyncStatus), default=SyncStatus.ok)
+    # dostawca, z ktorego pochodza wartosci (NULL = tylko wpisy reczne, np. waga)
+    source: Mapped[str | None] = mapped_column(String(16))
+
+
+class DailyMetricsBySource(MetricValues, Base):
+    """Dzien tak, jak podal go jeden dostawca. Zrodlo prawdy przy zmianie glownego zrodla."""
+    __tablename__ = "daily_metrics_by_source"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
 
 
 class Workout(Base):
@@ -138,6 +167,12 @@ class Workout(Base):
     exercises: Mapped[list | None] = mapped_column(JSONB)
     rpe: Mapped[int | None]
     notes: Mapped[str | None] = mapped_column(Text)
+    # skad aktywnosc: dostawca (garmin, apple) albo arete (sesje planu) i jej
+    # id u dostawcy - para (source, external_id) jest unikalna w obrebie konta
+    source: Mapped[str] = mapped_column(String(16), default="arete", server_default="arete")
+    external_id: Mapped[str | None] = mapped_column(String(128))
+    # dawny klucz aktywnosci z Garmina; zapisywany razem z external_id, dopoki
+    # migracja porzadkujaca go nie usunie (stare instancje API szukaja po nim)
     garmin_activity_id: Mapped[str | None] = mapped_column(String(64))
     # sesja planu wyslana na zegarek: id treningu w Garmin Connect i odcisk
     # wyslanej wersji - zmiana daty albo tresci (np. po zlej nocy) = aktualizacja
@@ -148,7 +183,7 @@ class Workout(Base):
     garmin_workout_id: Mapped[str | None] = mapped_column(String(64))
     # sesja planu: dopasowany wykonany trening i co faktycznie zrobiono
     # (strength_a / strength_b) - inne niz w planie = zamiana, sesja niezaliczona
-    matched_activity_id: Mapped[str | None] = mapped_column(String(64))
+    matched_activity_id: Mapped[str | None] = mapped_column(String(128))
     done_kind: Mapped[str | None] = mapped_column(String(16))
     # forma biegowa - z czujnika w zegarku
     cadence_spm: Mapped[float | None] = mapped_column(Numeric(5, 1))
@@ -166,7 +201,8 @@ class Workout(Base):
     visibility: Mapped[str] = mapped_column(String(12), default="followers",
                                             server_default="followers")
 
-    __table_args__ = (UniqueConstraint("user_id", "garmin_activity_id"),)
+    __table_args__ = (UniqueConstraint("user_id", "garmin_activity_id"),
+                      UniqueConstraint("user_id", "source", "external_id"))
 
 
 class TrainingPlan(Base):
@@ -416,24 +452,48 @@ class Throttle(Base):
     window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class GarminAccount(Base):
+class ProviderConnection(Base):
     """
-    Podpiety Garmin: tokeny sesji albo klucz Personal API, zaszyfrowane
-    kluczem aplikacji i zwiazane z kontem (AAD = user_id). Hasla do Garmina
-    nie trzymamy.
+    Podpiety dostawca danych (garmin, apple). Dane dostepowe (tokeny, klucz
+    API) zaszyfrowane kluczem aplikacji i zwiazane z kontem i dostawca
+    (AAD - crypto.credentials_aad). Hasel do kont dostawcow nie trzymamy.
+
+    mode - sposob polaczenia, zalezny od dostawcy:
+      garmin: full (tokeny sesji Garmin Connect, wysylka na zegarek),
+              personal (klucz Personal API, tylko odczyt)
+      apple:  device (aplikacja iOS wysyla dane z HealthKit; bez danych dostepowych)
+    external_user_id - id konta u dostawcy; po nim webhooki trafiaja do konta.
     """
-    __tablename__ = "garmin_accounts"
+    __tablename__ = "provider_connections"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    # full: tokeny sesji Garmin Connect (pelne dane, wysylka na zegarek);
-    # personal: klucz oficjalnego Personal API (tylko odczyt)
-    mode: Mapped[str] = mapped_column(String(12), default="full", server_default="full")
-    tokens_enc: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(12))
+    external_user_id: Mapped[str | None] = mapped_column(String(128))
+    credentials_enc: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="linked")   # linked | error
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class RawPayload(Base):
+    """
+    Surowa odpowiedz dostawcy (aktywnosc, dzien), zaszyfrowana. Pozwala
+    przeliczyc dane po poprawce w normalizacji bez ponownego pobierania.
+    Jedna, najnowsza wersja na obiekt; digest (HMAC) pomija zapis bez zmian.
+    """
+    __tablename__ = "raw_payloads"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)      # activity | daily
+    external_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    payload_enc: Mapped[str] = mapped_column(Text)
+    digest: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class GarminLinkRequest(Base):

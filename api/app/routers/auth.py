@@ -19,7 +19,7 @@ from ..config import settings
 from ..crypto import decrypt, email_index, encrypt, new_token, normalize_email, token_hash
 from ..db import get_db
 from ..deps import COOKIE, Principal, check_origin, current_principal
-from ..models import AuthSession, AuthToken, GarminAccount, TrainingSurvey, User
+from ..models import AuthSession, AuthToken, ProviderConnection, TrainingSurvey, User
 from ..services.user_messages import garmin_error
 from ..security import (
     RESERVED, USERNAME_RE, client_ip, clear, failures, hash_password, hit, limit_or_429,
@@ -327,10 +327,12 @@ def reset(payload: ResetIn, request: Request, response: Response, db: Session = 
 # ---------- moje konto ----------
 
 def _me(db: Session, user: User) -> dict:
-    garmin = db.execute(
-        select(GarminAccount.status, GarminAccount.linked_at, GarminAccount.last_error, GarminAccount.mode)
-        .where(GarminAccount.user_id == user.id)
-    ).first()
+    conns = db.execute(
+        select(ProviderConnection.provider, ProviderConnection.status, ProviderConnection.linked_at,
+               ProviderConnection.last_error, ProviderConnection.mode)
+        .where(ProviderConnection.user_id == user.id)
+    ).all()
+    garmin = next((c for c in conns if c.provider == "garmin"), None)
     return {
         "id": str(user.id),
         "username": user.username,
@@ -349,6 +351,8 @@ def _me(db: Session, user: User) -> dict:
         "garmin": ({"status": garmin.status, "linked_at": garmin.linked_at.isoformat(),
                     "error": garmin_error(garmin.last_error, user.role), "mode": garmin.mode}
                    if garmin else None),
+        "providers": [{"provider": c.provider, "status": c.status, "mode": c.mode,
+                       "linked_at": c.linked_at.isoformat()} for c in conns],
     }
 
 

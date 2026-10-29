@@ -198,7 +198,7 @@ def remove_follower(username: str, p: Principal = Depends(current_principal),
 def _activity_rows(db: Session, viewer: uuid.UUID, where, limit: int, offset: int = 0):
     social(db)
     q = (select(Workout, User).join(User, User.id == Workout.user_id)
-         .where(Workout.planned.is_(False), Workout.garmin_activity_id.is_not(None), where)
+         .where(Workout.planned.is_(False), Workout.external_id.is_not(None), where)
          .order_by(func.coalesce(Workout.start_time, cast(Workout.date, DateTime(timezone=True))).desc(),
                    Workout.id.desc())
          .limit(limit).offset(offset))
@@ -445,7 +445,7 @@ def _totals(db: Session, owner: uuid.UUID) -> dict:
     t = db.execute(select(func.count(), func.coalesce(func.sum(Workout.distance_km), 0),
                           func.coalesce(func.sum(Workout.duration_min), 0))
                    .where(Workout.user_id == owner, Workout.planned.is_(False),
-                          Workout.garmin_activity_id.is_not(None), Workout.date >= since)).one()
+                          Workout.external_id.is_not(None), Workout.date >= since)).one()
     return {"days": 28, "count": t[0], "km": float(t[1]), "minutes": int(t[2])}
 
 
