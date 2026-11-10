@@ -367,6 +367,27 @@ class SyncState(Base):
     last_push_message: Mapped[str | None] = mapped_column(Text)
 
 
+class GarminLibrary(Base):
+    """
+    Treningi w bibliotece Garmin Connect - lista ostatnio odczytana przez
+    workera i zgloszenia z przegladarki (odswiez, usun zaznaczone). Co
+    synchronizacje worker sprzata tez treningi Arete starsze niz tydzien
+    (auto_clean). Jeden wiersz na konto.
+    """
+    __tablename__ = "garmin_library"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    items: Mapped[list] = mapped_column(JSONB, default=list)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refresh_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delete_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    auto_clean: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_deleted: Mapped[int | None]
+    last_message: Mapped[str | None] = mapped_column(Text)
+
+
 # ---------- konta ----------
 
 class User(Base):

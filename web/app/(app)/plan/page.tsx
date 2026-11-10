@@ -5,6 +5,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { C, chartTooltip, Footer, HelpTip, Panel, Tile, alpha } from "@/components/ui";
+import { GarminLibrary } from "@/components/GarminLibrary";
 import { WatchPush } from "@/components/WatchPush";
 import { apiUrl } from "@/lib/api";
 
@@ -146,6 +147,7 @@ export default function PlanPage() {
       </div>
 
       <WatchPush />
+      <GarminLibrary />
 
       {/* biezacy tydzien */}
       <Panel
