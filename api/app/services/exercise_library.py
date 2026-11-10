@@ -71,6 +71,12 @@ EXERCISES = [
        ["chest"], ["triceps", "front_delts", "abs"], 3, 15),
     ex("Rozpiętki", "Klatka", "FLYE", "DUMBBELL_FLYE",
        ["chest"], ["front_delts"], 3, 12, rest=60),
+    ex("Wyciskanie sztangi na skosie", "Klatka", "BENCH_PRESS", "INCLINE_BARBELL_BENCH_PRESS",
+       ["chest", "front_delts"], ["triceps"], 3, 8, rest=150),
+    ex("Rozpiętki na skosie", "Klatka", "FLYE", "INCLINE_DUMBBELL_FLYE",
+       ["chest"], ["front_delts"], 3, 12, rest=60),
+    ex("Krzyżowanie linek (brama)", "Klatka", "FLYE", "CABLE_CROSSOVER",
+       ["chest"], ["front_delts"], 3, 12, rest=60),
 
     # --- Plecy ---
     ex("Wiosłowanie sztangą w opadzie", "Plecy", "ROW", "BARBELL_ROW",
@@ -158,7 +164,7 @@ EXERCISES = [
        ["abs"], ["hip_flexors"], 3, 30, mode="time", rest=45),
     ex("Dead bug", "Brzuch", "HIP_STABILITY", "DEAD_BUG",
        ["abs"], ["hip_flexors"], 3, 10, rest=45),
-    ex("Bird dog", "Brzuch", "WARM_UP", "OPPOSITE_ARM_AND_LEG_BALANCE",
+    ex("Bird dog", "Brzuch", "PLANK", "WIDE_STANCE_PLANK_WITH_OPPOSITE_ARM_AND_LEG_LIFT",
        ["lower_back", "glutes"], ["abs"], 3, 10, rest=45),
     ex("Pallof press", "Brzuch", "CHOP", "HALF_KNEELING_STABILITY_CHOP",
        ["obliques"], ["abs"], 3, 12, rest=45,
