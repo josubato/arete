@@ -315,6 +315,17 @@ def plan_import(replace: bool = True, db: Session = Depends(get_user_db)):
     from ..services.plan_service import import_plan, match_completed
     result = import_plan(db, replace=replace)
     result.update(match_completed(db))
+    # sesje, ktorych nie ma juz w planie, a sa w Garminie - do kosza przy najblizszym
+    # przebiegu workera (routers/garmin_library.py)
+    orphans = [o["garmin_workout_id"] for o in result.get("orphaned_on_watch", []) if o["garmin_workout_id"]]
+    if orphans:
+        lib = db.execute(select(GarminLibrary)).scalar_one_or_none()
+        if lib is None:
+            lib = GarminLibrary(items=[], delete_ids=[], auto_clean=True)
+            db.add(lib)
+        lib.delete_ids = list(dict.fromkeys((lib.delete_ids or []) + orphans))
+        lib.refresh_requested_at = utcnow()
+        db.commit()
     return result
 
 

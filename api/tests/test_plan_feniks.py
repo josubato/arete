@@ -44,6 +44,9 @@ def test_full_weeks_grow_at_most_10_percent():
     full = [(m, km) for m, km in sorted(weekly_km().items())
             if m in {date.fromisoformat(w[1]) for w in P.WEEK_SPEC} and m not in light]
     for (_, prev), (monday, km) in zip(full, full[1:]):
+        if monday == P.VOLUME_JUMP:      # swiadomy, jednorazowy skok po restarcie
+            assert km <= prev * 1.35, f"{monday}: {prev} -> {km} km"
+            continue
         assert km <= max(prev * 1.10, prev + 3), f"{monday}: {prev} -> {km} km"
 
 
@@ -100,7 +103,9 @@ def test_every_gym_item_has_rest_and_rir_note():
 def test_bench_first_with_long_rest_and_pullups_after():
     b = P.strength_b(5)
     assert "wyciskanie" in b[0][0].lower() and b[0][4] >= 180
-    assert "podciaganie" in b[1][0].lower() and b[1][4] >= 150
+    pull = next(i for i, e in enumerate(b) if "podciaganie" in e[0].lower())
+    assert b[pull][4] >= 150
+    assert all("wyciskanie" in e[0].lower() for e in b[:pull])   # cale wyciskanie przed drazkiem
 
 
 def test_deadlift_never_close_to_failure():
