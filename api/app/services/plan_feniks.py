@@ -168,7 +168,7 @@ WEEK_SPEC = [
     # --- faza 0: restart ---
     (2,  "2026-10-26", "restart", "Nowy układ: 3 siłownie + 3 biegi, kalibracja RIR", False, 5, 5, 8, None),
     (3,  "2026-11-02", "restart", "RDL z kettlebellem wchodzi do siłowni A", False, 6, 5, 9, None),
-    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy", True, 5, 5, 9, "test"),
+    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy (w biegu 8 km)", True, 5, 8, 13, "test"),
     # --- faza 1: baza ---
     (5,  "2026-11-16", "baza", "Przebieżki we wtorek", False, 7, 7, 12, "strides"),
     (6,  "2026-11-23", "baza", "Budowa objętości", False, 8, 8, 13, "strides"),
