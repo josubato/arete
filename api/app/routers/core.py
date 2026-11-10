@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..db import by_date
 from ..deps import Principal, current_principal, get_user_db, require_owner, require_service
-from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, ProviderConnection, ShiftSchedule,
-                      ShiftType, SyncState, TrainingSurvey, UserProfile, Workout, WorkoutType)
+from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, GarminLibrary, ProviderConnection,
+                      ShiftSchedule, ShiftType, SyncState, TrainingSurvey, UserProfile, Workout, WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
                        MeasurementOut, MetricsIngest, MetricsOut, ProfileIn, ProfileOut,
                        RecommendationOut, ShiftIn, WorkoutIngest, WorkoutOut)
@@ -315,6 +315,17 @@ def plan_import(replace: bool = True, db: Session = Depends(get_user_db)):
     from ..services.plan_service import import_plan, match_completed
     result = import_plan(db, replace=replace)
     result.update(match_completed(db))
+    # sesje, ktorych nie ma juz w planie, a sa w Garminie - do kosza przy najblizszym
+    # przebiegu workera (routers/garmin_library.py)
+    orphans = [o["garmin_workout_id"] for o in result.get("orphaned_on_watch", []) if o["garmin_workout_id"]]
+    if orphans:
+        lib = db.execute(select(GarminLibrary)).scalar_one_or_none()
+        if lib is None:
+            lib = GarminLibrary(items=[], delete_ids=[], auto_clean=True)
+            db.add(lib)
+        lib.delete_ids = list(dict.fromkeys((lib.delete_ids or []) + orphans))
+        lib.refresh_requested_at = utcnow()
+        db.commit()
     return result
 
 
@@ -603,6 +614,9 @@ def sync_status(p: Principal = Depends(current_principal), db: Session = Depends
         "last_push_message": msg.push_message(r.last_push_message, r.last_push_status, p.role),
         "garmin_linked": garmin is not None,
         "garmin_mode": garmin,
+        # porzadki w treningach w Garmin Connect (routers/garmin_library.py)
+        "library_requested": db.execute(select(GarminLibrary.refresh_requested_at))
+                               .scalar_one_or_none() is not None,
     }
 
 

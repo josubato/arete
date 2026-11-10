@@ -274,6 +274,17 @@ def push_once(days: int) -> None:
     report(job="push", status="ok" if ok else "failed", message=tail[:400])
 
 
+def library_once() -> None:
+    """
+    Porzadki w bibliotece treningow Garmin Connect: swieza lista do API,
+    usuniecie zaznaczonych i (przy wlaczonym sprzataniu) treningow Arete
+    starszych niz tydzien. Wynik widac na stronie Plan, nie w stanie synchronizacji.
+    """
+    ok, tail, _ = run_script("garmin_library.py", [])
+    log(f"treningi w Garmin Connect: {'ok' if ok else 'BLAD'} - {tail}")
+    push_log(force=True)
+
+
 def ui_status() -> dict:
     """Stan z API: zgloszenia z przegladarki (synchronizacja, wysylka planu)."""
     try:
@@ -408,9 +419,14 @@ def handle(acc: dict, args, scheduled: bool) -> None:
             else:
                 log(f"[{acc['username']}] zgloszenie wysylki planu z przegladarki")
                 push_once(int(st.get("push_days") or 7))
+        elif st.get("library_requested") and not run.personal:
+            log(f"[{acc['username']}] zgloszenie z przegladarki: treningi w Garmin Connect")
+            library_once()
         elif scheduled:
             log(f"[{acc['username']}] synchronizacja z harmonogramu")
             sync(*default_range(args.days))
+            if not run.personal:
+                library_once()      # sprzatanie starych treningow Arete
 
 
 def main():

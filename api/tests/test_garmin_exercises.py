@@ -48,3 +48,53 @@ def test_specific_beats_general():
     assert M.resolve("Wyciskanie hantli na skosie") == ("BENCH_PRESS", "INCLINE_DUMBBELL_BENCH_PRESS")
     assert M.resolve("Martwy ciag trap bar z podlogi") == ("DEADLIFT", "TRAP_BAR_DEADLIFT")
     assert M.resolve("Single-leg RDL z hantlem")[1] == "SINGLE_LEG_ROMANIAN_DEADLIFT_WITH_DUMBBELL"
+
+
+# ---------- ta sama partia miesni na zegarku co w planie ----------
+
+# partie z sylwetki Kreatora -> nazwy miesni w katalogu Garmina
+LIB_TO_GARMIN = {
+    "chest": "CHEST", "front_delts": "SHOULDERS", "side_delts": "SHOULDERS", "rear_delts": "SHOULDERS",
+    "biceps": "BICEPS", "triceps": "TRICEPS", "forearms": "FOREARM", "abs": "ABS", "obliques": "OBLIQUES",
+    "lats": "LATS", "traps": "TRAPS", "lower_back": "LOWER_BACK", "glutes": "GLUTES", "quads": "QUADS",
+    "hamstrings": "HAMSTRINGS", "calves": "CALVES", "hip_flexors": "HIPS", "adductors": "ADDUCTORS",
+}
+# Garmin dzieli drobniej niz my: posladek sredni to u niego odwodziciele / biodra,
+# skosne to tez brzuch
+SAME = [{"GLUTES", "ABDUCTORS", "HIPS"}, {"ABS", "OBLIQUES"}, {"HIPS", "ADDUCTORS", "ABDUCTORS"}]
+
+
+def compatible(want: set[str], got: set[str]) -> bool:
+    if want & got:
+        return True
+    return any(want & group and got & group for group in SAME)
+
+
+def test_muscle_fallbacks_hit_their_muscle():
+    for muscle, pair in M.BY_MUSCLE.items():
+        assert pair in M.VALID, pair
+        assert compatible({muscle}, set(M.muscles(pair))), (muscle, pair)
+
+
+@pytest.mark.parametrize("name", sorted(plan_exercises()))
+def test_plan_exercise_trains_what_its_name_says(name):
+    want = M.target_muscle(name)
+    if want is None:      # np. martwy ciag - wiele partii, sprawdza go test mapowania
+        return
+    assert compatible({want}, set(M.muscles(M.resolve(name)))), (name, want, M.resolve(name))
+
+
+@pytest.mark.parametrize("e", L.EXERCISES, ids=lambda e: e["name"])
+def test_library_pair_trains_its_primary_muscles(e):
+    want = {LIB_TO_GARMIN[m] for m in e["primary"]}
+    got = set(M.muscles((e["category"], e["garmin_name"])))
+    assert compatible(want, got), (e["name"], want, got)
+
+
+def test_unknown_exercise_gets_same_muscle_not_random():
+    # brzuch zostaje brzuchem, klatka klatka - zamiast kroku bez nazwy
+    assert "ABS" in M.muscles(M.resolve("Spięcia brzucha na piłce"))
+    assert "CHEST" in M.muscles(M.resolve("Wyciskanie na maszynie Hammer"))
+    assert "GLUTES" in M.muscles(M.resolve("Odwodzenie na pośladki"))
+    assert M.resolve("Cos zupelnie innego") is None
+    assert M.resolve("Rozpiętki na skosie") == ("FLYE", "INCLINE_DUMBBELL_FLYE")

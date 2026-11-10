@@ -110,13 +110,23 @@ def strength_b(week: int, light: bool = False) -> list[tuple]:
     lawka zabieral sile. Bez obciazania kregoslupa w opadzie. ~70 min.
     """
     sets = 2 if light else 3
-    return [
-        ("Wyciskanie hantli na lawce", sets, 10, "reps", 180, "6–10 · RIR 2"),
+    if week >= 5:
+        # od 16.11 klatka priorytetem (zacofana): 4 serie wyciskania + skos sztanga,
+        # biceps przechodzi do C, zeby B zmiescila sie w ~70 min
+        chest = [
+            ("Wyciskanie hantli na lawce", sets + 1, 10, "reps", 180, "6–10 · RIR 2"),
+            ("Wyciskanie sztangi na skosie (30°)", sets, 8, "reps", 150, "6–10 · RIR 2"),
+        ]
+        arms = []
+    else:
+        chest = [("Wyciskanie hantli na lawce", sets, 10, "reps", 180, "6–10 · RIR 2")]
+        arms = [("Biceps - uginanie hantli", 2, 12, "reps", 45, "10–12 · RIR 0–1")]
+    return chest + [
         ("Podciaganie na drazku (z guma jesli trzeba)", sets, 8, "reps", 150, "4–8 · RIR 2"),
         ("Wioslowanie hantlem z podparciem", sets, 12, "reps", 90, "8–12 na stronę · RIR 2"),
         ("OHP hantlami siedzac z oparciem", 2, 12, "reps", 120, "8–12 · RIR 2"),
         ("Face pull", 2, 15, "reps", 60, "12–15 · RIR 1"),
-        ("Biceps - uginanie hantli", 2, 12, "reps", 45, "10–12 · RIR 0–1"),
+    ] + arms + [
         ("Triceps - wyciag", 2, 12, "reps", 45, "10–12 · RIR 0–1"),
         ("Hanging knee raise - kolana do klatki", sets, 12, "reps", 60, "8–12 · kontrola"),
         ("Dead bug", 2, 8, "reps", 45, "8 na stronę · powoli"),
@@ -126,17 +136,22 @@ def strength_b(week: int, light: bool = False) -> list[tuple]:
 def strength_c(week: int) -> list[tuple]:
     """
     Cale cialo lzej (RIR 3), w piatek przed dlugim biegiem: jednonoz, kostki
-    i lydki pod biegi ultra, bez ciezkiego zawiasu. ~55 min.
+    i lydki pod biegi ultra, bez ciezkiego zawiasu. ~55 min (od 16.11 ~65 min:
+    druga dawka klatki i biceps z B).
     """
+    chest_extra = [("Rozpietki na skosie (lub brama)", 2, 15, "reps", 60, "12–15 · RIR 1")]         if week >= 5 else []
+    arms = [("Biceps - uginanie hantli", 2, 12, "reps", 45, "10–12 · RIR 0–1")] if week >= 5 else []
     return [
         ("Split squat z hantlami", 3, 10, "reps", 90, "8–10 na stronę · RIR 3"),
         ("Wyciskanie hantli na skosie", 3, 12, "reps", 120, "8–12 · RIR 2–3"),
+    ] + chest_extra + [
         ("Wioslowanie na wyciagu siedzac", 3, 12, "reps", 90, "10–12 · RIR 2–3"),
         ("Single-leg RDL z hantlem", 2, 8, "reps", 90, "8 na stronę · RIR 3–4, równowaga"),
         ("Wspiecia na palce siedzac (plaszczkowaty)", 2, 20, "reps", 45, "15–20 · RIR 1"),
         ("Tibialis raise - unoszenie palcow przy scianie", 2, 20, "reps", 45, "15–20"),
         ("Single-leg balance - kostka, oczy zamkniete", 2, 40, "time", 30, "40 s na stronę"),
         ("Wznosy bokiem hantlami", 2, 15, "reps", 60, "12–20 · RIR 1"),
+    ] + arms + [
         ("Plank", 2, 45, "time", 45, "30–45 s"),
     ]
 
@@ -145,35 +160,39 @@ def strength_c(week: int) -> list[tuple]:
 # (tydzien, poniedzialek, faza, opis, lekki?, tue, thu, sat_long, akcent)
 #  tue/thu/sat: km biegu, akcent: "strides" (wtorek), inny akcent / "test" (czwartek),
 #  "race10" (test 10 km w sobote zamiast dlugiego) albo None
+# 10.11.2026: od tygodnia 4 wiecej objetosci (plecy spokojne, w maju bylo 55 km/tydz.):
+# jednorazowy skok w tygodniu VOLUME_JUMP (20 -> 26 km), potem ~10% na tydzien;
+# biegi w tygodniu do 10 km (<= 80 min)
+VOLUME_JUMP = date(2026, 11, 16)
 WEEK_SPEC = [
     # --- faza 0: restart ---
     (2,  "2026-10-26", "restart", "Nowy układ: 3 siłownie + 3 biegi, kalibracja RIR", False, 5, 5, 8, None),
     (3,  "2026-11-02", "restart", "RDL z kettlebellem wchodzi do siłowni A", False, 6, 5, 9, None),
-    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy", True, 5, 5, 7, "test"),
+    (4,  "2026-11-09", "restart", "Lżejszy tydzień + test tlenowy (w biegu 8 km)", True, 5, 8, 13, "test"),
     # --- faza 1: baza ---
-    (5,  "2026-11-16", "baza", "Przebieżki we wtorek", False, 6, 6, 10, "strides"),
-    (6,  "2026-11-23", "baza", "Budowa objętości", False, 7, 6, 11, "strides"),
-    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów", False, 7, 7, 12, "strides"),
-    (8,  "2026-12-07", "baza", "Lżejszy tydzień + test tlenowy", True, 6, 5, 9, "test"),
-    (9,  "2026-12-14", "baza", "Budowa objętości", False, 8, 7, 13, "strides"),
-    (10, "2026-12-21", "baza", "Święta: lżej, kalorie na zero (diet break)", True, 6, 6, 10, None),
-    (11, "2026-12-28", "baza", "Powrót po świętach", False, 8, 8, 14, "strides"),
-    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy", False, 8, 8, 15, "strides"),
+    (5,  "2026-11-16", "baza", "Przebieżki we wtorek", False, 7, 7, 12, "strides"),
+    (6,  "2026-11-23", "baza", "Budowa objętości", False, 8, 8, 13, "strides"),
+    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów", False, 8, 9, 15, "strides"),
+    (8,  "2026-12-07", "baza", "Lżejszy tydzień + test tlenowy", True, 7, 5, 13, "test"),
+    (9,  "2026-12-14", "baza", "Budowa objętości", False, 9, 9, 16, "strides"),
+    (10, "2026-12-21", "baza", "Święta: lżej, kalorie na zero (diet break)", True, 7, 6, 12, None),
+    (11, "2026-12-28", "baza", "Powrót po świętach", False, 9, 9, 16, "strides"),
+    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy", False, 10, 9, 17, "strides"),
     # --- faza 2: budowa (akcent w czwartek) ---
-    (13, "2027-01-11", "budowa", "Pierwszy akcent tempowy, trap bar z podłogi", False, 8, 8, 16, "tempo_3x8"),
-    (14, "2027-01-18", "budowa", "Lżejszy tydzień + test tlenowy", True, 7, 6, 13, "test"),
-    (15, "2027-01-25", "budowa", "Dłuższe odcinki tempa", False, 9, 8, 16, "tempo_2x12"),
-    (16, "2027-02-01", "budowa", "Podbiegi — siła biegowa", False, 9, 8, 17, "hills_8"),
-    (17, "2027-02-08", "budowa", "Klasyczny martwy ciąg, jeśli plecy pozwalają", False, 9, 9, 18, "tempo_3x10"),
-    (18, "2027-02-15", "budowa", "Lżejszy tydzień + test tlenowy", True, 7, 7, 15, "test"),
-    (19, "2027-02-22", "budowa", "Pierwszy próg", False, 9, 10, 19, "threshold_4x6"),
-    (20, "2027-03-01", "budowa", "Szczyt objętości fazy", False, 10, 10, 20, "tempo_2x15"),
+    (13, "2027-01-11", "budowa", "Pierwszy akcent tempowy, trap bar z podłogi", False, 9, 9, 17, "tempo_3x8"),
+    (14, "2027-01-18", "budowa", "Lżejszy tydzień + test tlenowy", True, 8, 7, 14, "test"),
+    (15, "2027-01-25", "budowa", "Dłuższe odcinki tempa", False, 10, 9, 18, "tempo_2x12"),
+    (16, "2027-02-01", "budowa", "Podbiegi — siła biegowa", False, 10, 9, 18, "hills_8"),
+    (17, "2027-02-08", "budowa", "Klasyczny martwy ciąg, jeśli plecy pozwalają", False, 10, 10, 19, "tempo_3x10"),
+    (18, "2027-02-15", "budowa", "Lżejszy tydzień + test tlenowy", True, 8, 8, 15, "test"),
+    (19, "2027-02-22", "budowa", "Pierwszy próg", False, 10, 10, 20, "threshold_4x6"),
+    (20, "2027-03-01", "budowa", "Szczyt objętości fazy", False, 10, 10, 22, "tempo_2x15"),
     # --- faza 3: sprawdzian ---
-    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3", False, 9, 10, 20, "hills_10"),
+    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3", False, 10, 10, 21, "hills_10"),
     (22, "2027-03-15", "sprawdzian", "Lżejszy tydzień + test 10 km w sobotę", True, 7, 5, 0, "race10"),
-    (23, "2027-03-22", "sprawdzian", "Najdłuższy bieg planu", False, 10, 10, 21, "threshold_3x10"),
-    (24, "2027-03-29", "sprawdzian", "Długi progresywny", False, 10, 9, 18, "progressive_40"),
-    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień", False, 10, 9, 18, "threshold_5x5"),
+    (23, "2027-03-22", "sprawdzian", "Najdłuższy bieg planu", False, 10, 10, 23, "threshold_3x10"),
+    (24, "2027-03-29", "sprawdzian", "Długi progresywny", False, 10, 10, 19, "progressive_40"),
+    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień", False, 10, 9, 19, "threshold_5x5"),
 ]
 
 ACCENTS = {

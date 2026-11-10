@@ -332,7 +332,7 @@ def build_strength(title: str, exercises: list[tuple],
 
         cat, ex = resolve(name, hint) or (None, None)
         if not cat:
-            print(f"    [uwaga] '{name}' nie ma odpowiednika w katalogu Garmina - krok bez animacji")
+            print(f"    [uwaga] '{name}': nie wiadomo, jaka partie trenuje - krok bez animacji")
 
         group_order = order
         order += 1

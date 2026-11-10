@@ -232,3 +232,67 @@ def test_route_by_source(client):
                    json={"points": [[50.0, 19.0], [50.001, 19.001]]})
     assert r.status_code == 200, r.text
     assert client.get("/api/workouts/route-ids", headers=as_worker(OWNER)).json() == ["9001"]
+
+
+# ---------- porzadki w bibliotece Garmin Connect (0007) ----------
+
+def _browser_as_owner(client):
+    token = new_token()
+    with admin_engine.begin() as conn:
+        conn.execute(text("""INSERT INTO sessions (id_hash, user_id, expires_at)
+                             VALUES (:h, :u, now() + interval '1 day')"""),
+                     {"h": token_hash(token), "u": OWNER})
+    client.cookies["arete_session"] = token
+
+
+def test_garmin_library_flow(client):
+    from app.timeutil import local_today
+    future = local_today().isoformat()
+    future_id = uuid.uuid4()
+    with admin_engine.begin() as conn:
+        # dzisiejsza sesja planu juz na zegarku (id 501)
+        conn.execute(text("""INSERT INTO workouts (id, user_id, date, type, planned, completed, title,
+                                                   pushed_workout_id, pushed_signature, visibility)
+                             VALUES (:id, :u, :d, 'strength', true, false, 'Siłownia A', '501', 'sig',
+                                     'followers')"""),
+                     {"id": future_id, "u": OWNER, "d": future})
+    items = [{"id": "500", "name": "01.10 Siłownia A", "created": "2026-09-30T10:00:00"},
+             {"id": "501", "name": "Siłownia A"},
+             {"id": "502", "name": "Mój trening", "created": "2026-09-30T10:00:00"}]
+    r = client.post("/api/garmin/library/items", headers=as_worker(OWNER), json={"items": items})
+    assert r.status_code == 200, r.text
+    assert r.json()["delete"] == ["500"]          # stary z Arete; wlasny i dzisiejszy zostaja
+
+    _browser_as_owner(client)
+    try:
+        # przegladarka nie podszyje sie pod workera
+        assert client.post("/api/garmin/library/items", json={"items": []}).status_code == 401
+        assert client.post("/api/garmin/library/delete", json={"ids": ["999"]}).status_code == 422
+        r = client.post("/api/garmin/library/delete", json={"ids": ["501", "502"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["refresh_requested"]
+        assert client.get("/api/sync/status").json()["library_requested"]
+        r = client.put("/api/garmin/library/settings", json={"auto_clean": False})
+        assert r.json()["auto_clean"] is False
+    finally:
+        client.cookies.clear()
+
+    r = client.post("/api/garmin/library/items", headers=as_worker(OWNER), json={"items": items})
+    assert sorted(r.json()["delete"]) == ["501", "502"]   # bez sprzatania tylko zaznaczone
+    r = client.post("/api/garmin/library/report", headers=as_worker(OWNER),
+                    json={"deleted": ["501", "502"], "message": "usunięto 2 z 2"})
+    assert r.status_code == 200, r.text
+    (items_left, delete_ids, requested), = q(
+        "SELECT items, delete_ids, refresh_requested_at FROM garmin_library WHERE user_id = :u", u=OWNER)
+    assert [i["id"] for i in items_left] == ["500"] and delete_ids == [] and requested is None
+    # dzisiejsza sesja usunieta z Garmina pojdzie przy nastepnej wysylce od nowa
+    assert q("SELECT pushed_workout_id FROM workouts WHERE id = :id", id=future_id) == [(None,)]
+
+
+def test_garmin_library_is_private(client):
+    db = SessionLocal()
+    try:
+        set_context(db, user_id=OTHER, scope="")
+        assert db.execute(text("SELECT count(*) FROM garmin_library")).scalar() == 0
+    finally:
+        db.close()
