@@ -9,12 +9,15 @@ import { api, ApiError } from "@/lib/api";
     - Tydzien: planer dnia z godzinami. Wlasne bloki (nazwa, od-do, kolor),
       klonowanie na kolejne dni, nad siatka treningi z planu, wykonane
       aktywnosci i sen z Garmina.
-    - Miesiace: mapa dni wstecz i w przod (treningi / sen / HRV).
+    - Miesiace: jeden miesiac z treningami w kafelkach (podglad po najechaniu),
+      tygodnie planu z faza i kilometrami, pasek drogi do celu (rok+ w przod).
   Link .ics dodaje wszystko (bloki + treningi) do kalendarza w telefonie.
 */
 
 type Act = { type: string; title: string | null; distance_km: number | null; duration_min: number | null;
-             avg_hr: number | null; completed: boolean; planned: boolean; custom?: boolean; on_watch?: boolean };
+             avg_hr: number | null; completed: boolean; planned: boolean; custom?: boolean; on_watch?: boolean;
+             // sesja planu: opis i cwiczenia [nazwa, serie, ilosc, tryb, przerwa, zakres/RIR]
+             notes?: string | null; kind?: string | null; items?: (string | number | null)[][] | null };
 type Day = { date: string; sleep_hours: number | null; sleep_score: number | null; hrv: number | null;
              rhr: number | null; body_battery: number | null; weight_kg: number | null; steps: number | null;
              shift: string | null; activities: Act[]; planned: Act[] };
@@ -34,7 +37,8 @@ const DOW = ["pn", "wt", "śr", "cz", "pt", "so", "nd"];
 const DOW_LONG = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"];
 
 const START_H = 5, END_H = 24, HOUR_PX = 44;
-const HISTORY_DAYS = 365, AHEAD_DAYS = 120;
+// w przod ponad rok - cala droga do celu (np. bieg jesienia przyszlego roku)
+const HISTORY_DAYS = 365, AHEAD_DAYS = 550;
 
 const iso = (d: Date) => d.toLocaleDateString("sv-SE");
 const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -404,131 +408,349 @@ function Editor({ draft, recent, onClose, onSaved }: {
 /* ---------- miesiace ---------- */
 
 type Mode = "activity" | "sleep" | "hrv";
+type PlanWeek = { n: number; start: string; end: string; phase: string; desc: string | null;
+                  total_km: number | null; long_km: number | null };
+type PlanInfo = { weeks: PlanWeek[]; total?: number; goal: { date: string; distance_km: number } | null };
+
+const MON_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const PHASE_PL: Record<string, string> = { base: "baza", build: "budowa", peak: "szczyt", taper: "przed startem",
+  recovery: "regeneracja" };
+const PHASE_COLOR: Record<string, string> = { base: C.go, build: C.accent, peak: C.halt, taper: C.sky, recovery: C.muted };
+// nazwy cwiczen w planie sa bez polskich znakow (dopasowanie do katalogu Garmina)
+const PL_FIX: [RegExp, string][] = [[/lawce/g, "ławce"], [/Wioslowanie/g, "Wiosłowanie"], [/drazku/g, "drążku"],
+  [/Podciaganie/g, "Podciąganie"], [/ciag/g, "ciąg"], [/Wspiecia/g, "Wspięcia"], [/jednonoz/g, "jednonóż"],
+  [/siedzac/g, "siedząc"], [/wyciag/g, "wyciąg"], [/plaszczkowaty/g, "płaszczkowaty"], [/palcow/g, "palców"],
+  [/scianie/g, "ścianie"], [/podlogi/g, "podłogi"], [/Rozpietki/g, "Rozpiętki"], [/bulgarski/g, "bułgarski"],
+  [/jesli/g, "jeśli"], [/z guma/g, "z gumą"]];
+const pl = (s: string) => PL_FIX.reduce((t, [a, b]) => t.replace(a, b), s);
+
+const monthKey = (s: string) => s.slice(0, 7);
+const addMonths = (key: string, n: number) => {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const chip = (a: Act) => {
+  const t = (a.title || TYPE_PL[a.type]).split(":")[0];
+  return a.distance_km && !/\d\s?km/.test(t) ? `${t} ${a.distance_km} km` : t;
+};
+const pace = (a: Act) => {
+  if (!a.distance_km || !a.duration_min || a.type !== "run") return null;
+  const p = a.duration_min / a.distance_km;
+  return `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, "0")}/km`;
+};
+
+/** Wszystko o jednym dniu: plan (z cwiczeniami), wykonane, sen i metryki. */
+function DayDetail({ date, d, goal, compact = false }: {
+  date: string; d: Day | undefined; goal: PlanInfo["goal"]; compact?: boolean;
+}) {
+  const metrics = ([["Sen", d?.sleep_hours != null ? `${d.sleep_hours.toFixed(1)} h` : null],
+    ["HRV", d?.hrv != null ? `${d.hrv} ms` : null], ["Tętno spocz.", d?.rhr != null ? `${d.rhr} bpm` : null],
+    ["Body Battery", d?.body_battery], ["Kroki", d?.steps?.toLocaleString("pl-PL")],
+    ["Waga", d?.weight_kg != null ? `${d.weight_kg} kg` : null]] as [string, unknown][]).filter(([, v]) => v != null);
+  const planned = d?.planned ?? [];
+  const done = d?.activities ?? [];
+  return (
+    <div>
+      <p className="font-display text-2xl leading-tight">{DOW_LONG[dow(date)]} {short(date)}</p>
+      {goal?.date === date && <p className="label !text-accent mt-1">Cel: bieg {goal.distance_km} km</p>}
+      {planned.map((a, i) => (
+        <div key={`p${i}`} className="mt-3">
+          <p className="text-sm font-semibold">
+            <span style={{ color: TYPE_COLOR[a.type] }}>○</span> {a.title || TYPE_PL[a.type]}
+            {a.completed && <span className="text-go"> · wykonane</span>}
+          </p>
+          <p className="text-xs text-muted">
+            {[a.distance_km && `${a.distance_km} km`, a.duration_min && `~${a.duration_min} min`].filter(Boolean).join(" · ")}
+          </p>
+          {a.items && a.items.length > 0 ? (
+            <ul className="mt-1.5 text-xs space-y-0.5">
+              {(compact ? a.items.slice(0, 6) : a.items).map((it, j) => (
+                <li key={j} className="flex justify-between gap-3">
+                  <span className="truncate">{pl(String(it[0]))}</span>
+                  <span className="font-mono text-muted whitespace-nowrap">
+                    {it[1]} × {it[2]}{it[3] === "time" ? " s" : ""}{!compact && it[5] ? ` · ${it[5]}` : ""}
+                  </span>
+                </li>
+              ))}
+              {compact && a.items.length > 6 && <li className="text-muted">+ {a.items.length - 6} więcej - kliknij dzień</li>}
+            </ul>
+          ) : a.notes && <p className="text-xs text-muted mt-1">{a.notes}</p>}
+        </div>
+      ))}
+      {done.length > 0 && (
+        <ul className="mt-3 border-t border-line pt-2 space-y-1 text-sm">
+          {done.map((a, i) => (
+            <li key={`a${i}`}>
+              <span style={{ color: TYPE_COLOR[a.type] }}>●</span> {a.title || TYPE_PL[a.type]}
+              <span className="text-muted text-xs"> {[a.distance_km && `${a.distance_km} km`, a.duration_min && `${a.duration_min} min`,
+                pace(a), a.avg_hr && `${a.avg_hr} bpm`].filter(Boolean).join(" · ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {metrics.length > 0 && (
+        <dl className="mt-3 border-t border-line pt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+          {metrics.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-2"><dt className="text-muted">{k}</dt><dd>{String(v)}</dd></div>
+          ))}
+        </dl>
+      )}
+      {!planned.length && !done.length && !metrics.length && goal?.date !== date && (
+        <p className="text-sm text-muted mt-2">Nic tu jeszcze nie ma.</p>
+      )}
+    </div>
+  );
+}
 
 function Months({ days, today, onPlan }: { days: Map<string, Day> | null; today: string; onPlan: (d: string) => void }) {
   const [mode, setMode] = useState<Mode>("activity");
-  const [sel, setSel] = useState<Day | null>(null);
-  const [span, setSpan] = useState(6);
+  const [cursor, setCursor] = useState(monthKey(today));
+  const [sel, setSel] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ date: string; x: number; y: number; below: boolean } | null>(null);
+  const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [goalEdit, setGoalEdit] = useState<{ date: string; km: string } | null>(null);
 
-  const months = useMemo(() => {
-    const start = parse(today);
-    start.setDate(1);
-    start.setMonth(start.getMonth() - (span - 2));
-    return Array.from({ length: span }, (_, i) => {
-      const y = start.getFullYear() + Math.floor((start.getMonth() + i) / 12);
-      const m = (start.getMonth() + i) % 12;
-      const n = new Date(y, m + 1, 0).getDate();
-      const offset = (new Date(y, m, 1).getDay() + 6) % 7;
-      const cells: (string | null)[] = Array(offset).fill(null);
-      for (let d = 1; d <= n; d++) cells.push(`${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
-      return { key: `${y}-${m}`, y, m, cells };
-    }).reverse();
-  }, [today, span]);
+  const loadPlan = useCallback(() => {
+    api<PlanInfo>("/api/plan/weeks").then(setPlan).catch(() => setPlan({ weeks: [], goal: null }));
+  }, []);
+  useEffect(loadPlan, [loadPlan]);
+
+  // cel trzymamy w profilu (data i dystans startu); POST profilu nadpisuje calosc, wiec scalamy
+  const saveGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!goalEdit) return;
+    const prof = await api<Record<string, unknown> | null>("/api/profile");
+    await api("/api/profile", { method: "POST", json: { ...(prof ?? {}), race_date: goalEdit.date,
+                                                         race_distance_km: Number(goalEdit.km) } });
+    setGoalEdit(null);
+    loadPlan();
+  };
+
+  const goal = plan?.goal ?? null;
+  const first = addMonths(monthKey(today), -(Math.ceil(HISTORY_DAYS / 31) - 1));
+  const last = useMemo(() => {
+    let lastPlanned = monthKey(today);
+    days?.forEach((d) => { if (d.planned.length && monthKey(d.date) > lastPlanned) lastPlanned = monthKey(d.date); });
+    const candidates = [lastPlanned, addMonths(monthKey(today), 12), goal ? addMonths(monthKey(goal.date), 1) : ""];
+    return candidates.sort().at(-1)!;
+  }, [days, today, goal]);
+
+  const weekInfo = useMemo(() => new Map((plan?.weeks ?? []).map((w) => [w.start, w])), [plan]);
+
+  // sciezka: od poprzedniego miesiaca do celu - kilometry (zrobione albo w planie) i faza
+  const path = useMemo(() => {
+    const out: { key: string; km: number; done: boolean; phase: string | null; goal: boolean }[] = [];
+    for (let k = addMonths(monthKey(today), -1); k <= last; k = addMonths(k, 1)) {
+      let km = 0;
+      days?.forEach((d) => {
+        if (monthKey(d.date) !== k) return;
+        const src = d.date < today ? d.activities : d.planned;
+        km += src.filter((a) => a.type === "run").reduce((s, a) => s + (a.distance_km ?? 0), 0);
+      });
+      const w = plan?.weeks.find((x) => monthKey(x.start) === k);
+      out.push({ key: k, km: Math.round(km), done: k < monthKey(today), phase: w?.phase ?? null,
+                 goal: !!goal && monthKey(goal.date) === k });
+    }
+    return out;
+  }, [days, today, last, plan, goal]);
+  const maxKm = Math.max(1, ...path.map((p) => p.km));
 
   if (!days) return <p className="text-muted mt-6">Wczytuję kalendarz…</p>;
 
-  const style = (d: Day | undefined, date: string): React.CSSProperties => {
-    const none = { border: `1px solid ${C.line}` };
-    if (!d) return none;
-    if (mode === "activity") {
-      if (d.activities.length) {
-        const main = d.activities.find((a) => a.type === "run") ?? d.activities[0];
-        const km = d.activities.reduce((s, a) => s + (a.distance_km ?? 0), 0);
-        return { background: alpha(TYPE_COLOR[main.type] ?? C.muted, Math.min(1, 0.45 + km / 25)), border: "1px solid transparent" };
-      }
-      if (d.planned.length && date >= today) return { border: `2px dashed ${TYPE_COLOR[d.planned[0].type] ?? C.accent}` };
-      return none;
-    }
+  const [y, m] = cursor.split("-").map(Number);
+  const gridStart = monday(`${cursor}-01`);
+  const monthEnd = iso(new Date(y, m, 0));
+  const rows: string[][] = [];
+  for (let wk = gridStart; wk <= monthEnd; wk = addDays(wk, 7)) rows.push(Array.from({ length: 7 }, (_, i) => addDays(wk, i)));
+
+  const heat = (d: Day | undefined): React.CSSProperties => {
+    if (mode === "activity" || !d) return {};
     const v = mode === "sleep" ? d.sleep_hours : d.hrv;
-    if (v == null) return none;
+    if (v == null) return {};
     const [hi, lo] = mode === "sleep" ? [7, 6] : [85, 70];
-    const col = v >= hi ? C.go : v >= lo ? C.accent : C.halt;
-    return { background: col, border: `1px solid ${col}` };
+    return { background: alpha(v >= hi ? C.go : v >= lo ? C.accent : C.halt, 0.22) };
+  };
+
+  const showTip = (date: string, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const below = r.top < 320;
+    setHover({ date, x: Math.min(Math.max(8, r.left + r.width / 2 - 150), window.innerWidth - 308),
+               y: below ? r.bottom + 6 : r.top - 6, below });
   };
 
   return (
     <section className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="grid grid-cols-3 border-2 border-ink">
-          {([["activity", "Treningi"], ["sleep", "Sen"], ["hrv", "HRV"]] as [Mode, string][]).map(([k, l], i) => (
-            <button key={k} onClick={() => { setMode(k); setSel(null); }} aria-pressed={mode === k}
-                    className={`min-h-[40px] px-3 text-sm font-semibold ${i ? "border-l-2 border-ink" : ""} ${
-                      mode === k ? "bg-ink text-paper" : "hover:bg-track"}`}>{l}</button>
-          ))}
+      {/* sciezka do celu */}
+      <div className="border-2 border-ink bg-card p-4 mb-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <p className="label">Droga do celu · kilometry biegu w miesiącu</p>
+          {goalEdit ? (
+            <form className="flex flex-wrap items-end gap-2" onSubmit={saveGoal}>
+              <label className="label">Data startu
+                <input type="date" id="goal-date" className="field mt-1 !min-h-[38px]" required min={today} value={goalEdit.date}
+                       onChange={(e) => setGoalEdit({ ...goalEdit, date: e.target.value })} />
+              </label>
+              <label className="label">Dystans (km)
+                <input type="number" id="goal-km" className="field mt-1 !min-h-[38px] w-24" required min={1} max={500} step={0.1}
+                       value={goalEdit.km} onChange={(e) => setGoalEdit({ ...goalEdit, km: e.target.value })} />
+              </label>
+              <button className="btn btn-primary !min-h-[38px]">Zapisz cel</button>
+              <button type="button" className="label hover:text-ink" onClick={() => setGoalEdit(null)}>anuluj</button>
+            </form>
+          ) : goal ? (
+            <p className="text-sm">Cel: <b>bieg {goal.distance_km} km</b> · {new Date(goal.date).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" })}
+              <button className="label hover:text-ink ml-3" onClick={() => setGoalEdit({ date: goal.date, km: String(goal.distance_km) })}>zmień</button></p>
+          ) : (
+            <button className="btn btn-ghost !min-h-[38px]" onClick={() => setGoalEdit({ date: "", km: "100" })}>Ustaw cel →</button>
+          )}
+        </div>
+        <div className="overflow-x-auto -mx-1 px-1 pb-1">
+          <div className="flex gap-1.5 items-end min-w-max">
+            {path.map((p) => (
+              <button key={p.key} onClick={() => { setCursor(p.key); setSel(null); }} aria-pressed={cursor === p.key}
+                      className={`w-14 flex flex-col items-stretch text-center ${cursor === p.key ? "" : "opacity-80 hover:opacity-100"}`}>
+                <span className="font-mono text-[11px] tabular-nums">{p.km || ""}</span>
+                <span className="block h-16 flex items-end">
+                  <span className="block w-full" style={{
+                    height: `${Math.max(3, (p.km / maxKm) * 100)}%`,
+                    background: p.goal ? C.accent : p.done ? C.ink : alpha(PHASE_COLOR[p.phase ?? ""] ?? C.muted, 0.55),
+                  }} />
+                </span>
+                <span className={`text-[11px] mt-1 border-t-2 pt-0.5 ${cursor === p.key ? "border-ink font-semibold" : "border-transparent"}`}>
+                  {MON_SHORT[Number(p.key.slice(5)) - 1]} {p.key.slice(2, 4)}
+                </span>
+                {p.goal && <span className="text-[10px] font-semibold" style={{ color: C.accent }}>CEL</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted">
+          <span><i className="inline-block w-2.5 h-2.5 mr-1 align-middle" style={{ background: C.ink }} />zrobione</span>
+          <span><i className="inline-block w-2.5 h-2.5 mr-1 align-middle" style={{ background: alpha(C.go, 0.55) }} />plan: baza</span>
+          <span><i className="inline-block w-2.5 h-2.5 mr-1 align-middle" style={{ background: alpha(C.accent, 0.55) }} />plan: budowa</span>
+          <span><i className="inline-block w-2.5 h-2.5 mr-1 align-middle" style={{ background: alpha(C.muted, 0.55) }} />poza planem</span>
+          {path.some((p) => !p.done && !p.km && !p.goal) && <span>pusty miesiąc = plan jeszcze nie ułożony</span>}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-2">
+          <button className="btn btn-ghost !min-h-[40px] !px-3" disabled={cursor <= first}
+                  onClick={() => { setCursor(addMonths(cursor, -1)); setSel(null); }} aria-label="Poprzedni miesiąc">←</button>
+          <h2 className="font-display text-3xl whitespace-nowrap px-1">{MONTHS[m - 1]} {y}</h2>
+          <button className="btn btn-ghost !min-h-[40px] !px-3" disabled={cursor >= last}
+                  onClick={() => { setCursor(addMonths(cursor, 1)); setSel(null); }} aria-label="Następny miesiąc">→</button>
+          {cursor !== monthKey(today) && (
+            <button className="label hover:text-ink ml-1" onClick={() => { setCursor(monthKey(today)); setSel(today); }}>dziś</button>
+          )}
         </div>
         <div className="flex items-center gap-2">
-          {[6, 12].map((n) => (
-            <button key={n} onClick={() => setSpan(n)} className={`label ${span === n ? "text-ink underline" : "hover:text-ink"}`}>
-              {n} mies.</button>
-          ))}
-          <HelpTip title="Jak czytać mapę">
-            <p>Treningi: kolor to rodzaj aktywności, mocniejszy przy większej liczbie kilometrów. Przerywana ramka to trening zaplanowany.</p>
+          <div className="grid grid-cols-3 border-2 border-ink">
+            {([["activity", "Treningi"], ["sleep", "Sen"], ["hrv", "HRV"]] as [Mode, string][]).map(([k, l], i) => (
+              <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k}
+                      className={`min-h-[40px] px-3 text-sm font-semibold ${i ? "border-l-2 border-ink" : ""} ${
+                        mode === k ? "bg-ink text-paper" : "hover:bg-track"}`}>{l}</button>
+            ))}
+          </div>
+          <HelpTip title="Jak czytać miesiąc">
+            <p>Przerywana ramka to trening z planu, pełny kolor - wykonany (z Garmina). Najedź na dzień, żeby zobaczyć szczegóły, kliknij, żeby je przypiąć obok.</p>
+            <p>Po lewej numer tygodnia planu, faza i kilometry. Pasek u góry pokazuje całą drogę do celu - kliknij miesiąc, żeby do niego przejść.</p>
             <p>Sen: zielony 7 h i więcej, pomarańczowy 6-7 h, czerwony poniżej 6. HRV: progi 85 i 70 ms.</p>
           </HelpTip>
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-[1fr_20rem] gap-6 items-start">
-        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-7">
-          {months.map(({ key, y, m, cells }) => (
-            <div key={key}>
-              <h2 className="font-display text-xl mb-2">{MONTHS[m]} {y}</h2>
-              <div className="grid grid-cols-7 gap-1 mb-1">
-                {DOW.map((w) => <span key={w} className="text-muted text-[11px] text-center">{w}</span>)}
-              </div>
-              <div className="grid grid-cols-7 gap-1">
-                {cells.map((date, i) => {
-                  if (!date) return <span key={`e${i}`} />;
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-6 items-start">
+        <div className="border-2 border-ink bg-card min-w-0">
+          <div className="grid grid-cols-7 sm:grid-cols-[5.5rem_repeat(7,minmax(0,1fr))] border-b-2 border-ink">
+            <span className="hidden sm:block" />
+            {DOW.map((w) => <span key={w} className="label text-center py-1.5">{w}</span>)}
+          </div>
+          {rows.map((row) => {
+            const w = weekInfo.get(row[0]);
+            return (
+              <div key={row[0]} className="grid grid-cols-7 sm:grid-cols-[5.5rem_repeat(7,minmax(0,1fr))] border-b border-line last:border-b-0">
+                <div className="hidden sm:flex flex-col justify-center px-2 border-r border-line text-[11px] leading-tight"
+                     style={w ? { borderLeft: `4px solid ${PHASE_COLOR[w.phase] ?? C.muted}` } : undefined}>
+                  {w ? (
+                    <>
+                      <b className="text-ink">tydz. {w.n}{plan?.total ? `/${plan.total}` : ""}</b>
+                      <span className="text-muted">{PHASE_PL[w.phase] ?? w.phase}</span>
+                      {w.total_km != null && <span className="font-mono">{w.total_km} km</span>}
+                    </>
+                  ) : <span className="text-muted">—</span>}
+                </div>
+                {row.map((date) => {
                   const d = days.get(date);
-                  const active = sel?.date === date;
+                  const inMonth = monthKey(date) === cursor;
+                  const items = [...(d?.planned ?? []).map((a) => ({ a, done: false })),
+                                 ...(d?.activities ?? []).map((a) => ({ a, done: true }))];
+                  const isGoal = goal?.date === date;
                   return (
-                    <button key={date} onClick={() => setSel(active ? null : d ?? { date, sleep_hours: null, sleep_score: null,
-                              hrv: null, rhr: null, body_battery: null, weight_kg: null, steps: null, shift: null,
-                              activities: [], planned: [] })}
-                            className={`aspect-square text-[11px] relative hover:scale-110 transition-transform ${
-                              active ? "ring-2 ring-ink" : ""} ${date === today ? "font-bold underline" : ""}`}
-                            style={style(d, date)} title={date}>
-                      {Number(date.slice(8))}
+                    <button key={date}
+                            onClick={() => setSel(sel === date ? null : date)}
+                            onMouseEnter={(e) => showTip(date, e.currentTarget)} onMouseLeave={() => setHover(null)}
+                            onFocus={(e) => showTip(date, e.currentTarget)} onBlur={() => setHover(null)}
+                            aria-label={`${DOW_LONG[dow(date)]} ${short(date)}`}
+                            className={`relative text-left align-top min-h-[56px] sm:min-h-[96px] p-1 sm:p-1.5 border-l border-line
+                              flex flex-col gap-0.5 overflow-hidden hover:bg-track/60 focus-visible:z-10 ${
+                              inMonth ? "" : "opacity-40"} ${sel === date ? "ring-2 ring-inset ring-ink" : ""}`}
+                            style={heat(d)}>
+                      <span className={`text-xs ${date === today ? "bg-accent text-paper px-1 font-bold self-start" : "text-muted"}`}>
+                        {Number(date.slice(8))}
+                      </span>
+                      {isGoal && <span className="text-[10px] font-bold px-1 self-start" style={{ background: C.accent, color: C.paper }}>CEL {goal!.distance_km} km</span>}
+                      {/* telefon: kropki, wiekszy ekran: nazwy */}
+                      <span className="flex gap-0.5 sm:hidden flex-wrap">
+                        {items.map(({ a, done }, i) => (
+                          <i key={i} className="w-2 h-2 rounded-full" style={done ? { background: TYPE_COLOR[a.type] }
+                            : { border: `1.5px solid ${TYPE_COLOR[a.type]}` }} />
+                        ))}
+                      </span>
+                      {items.slice(0, 3).map(({ a, done }, i) => (
+                        <span key={i} className="hidden sm:block text-[11px] leading-tight px-1 py-0.5 truncate"
+                              style={done ? { background: TYPE_COLOR[a.type], color: C.paper }
+                                : { border: `1px dashed ${TYPE_COLOR[a.type]}` }}>
+                          {!done && a.completed ? "✓ " : ""}{chip(a)}
+                        </span>
+                      ))}
+                      {items.length > 3 && <span className="hidden sm:block text-[10px] text-muted">+{items.length - 3}</span>}
+                      {mode !== "activity" && d && (mode === "sleep" ? d.sleep_hours : d.hrv) != null && (
+                        <span className="hidden sm:block text-[10px] font-mono text-muted mt-auto">
+                          {mode === "sleep" ? `☾ ${d.sleep_hours!.toFixed(1)} h` : `HRV ${d.hrv}`}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <aside className="lg:sticky lg:top-20 border-2 border-ink bg-card p-5">
           {sel ? (
             <div className="pop-in">
-              <p className="font-display text-2xl">{DOW_LONG[dow(sel.date)]} {short(sel.date)}</p>
-              <dl className="mt-3 space-y-1.5 text-sm">
-                {([["Sen", sel.sleep_hours != null ? `${sel.sleep_hours} h` : null], ["Ocena snu", sel.sleep_score],
-                   ["HRV", sel.hrv != null ? `${sel.hrv} ms` : null], ["Tętno spoczynkowe", sel.rhr != null ? `${sel.rhr} bpm` : null],
-                   ["Body Battery", sel.body_battery], ["Kroki", sel.steps?.toLocaleString("pl-PL")],
-                   ["Waga", sel.weight_kg != null ? `${sel.weight_kg} kg` : null]] as [string, unknown][])
-                  .filter(([, v]) => v != null).map(([k, v]) => (
-                    <div key={k} className="flex justify-between"><dt className="text-muted">{k}</dt><dd>{String(v)}</dd></div>
-                  ))}
-              </dl>
-              {[...sel.activities, ...sel.planned].length > 0 && (
-                <ul className="mt-4 border-t border-line pt-3 space-y-2 text-sm">
-                  {sel.activities.map((a, i) => (
-                    <li key={`a${i}`}><span style={{ color: TYPE_COLOR[a.type] }}>●</span> {a.title || TYPE_PL[a.type]}
-                      <span className="text-muted"> {[a.distance_km && `${a.distance_km} km`, a.duration_min && `${a.duration_min} min`]
-                        .filter(Boolean).join(" · ")}</span></li>
-                  ))}
-                  {sel.planned.map((a, i) => (
-                    <li key={`p${i}`} className="text-muted">○ {a.title || TYPE_PL[a.type]} {a.completed ? "(wykonane)" : "(plan)"}</li>
-                  ))}
-                </ul>
-              )}
-              <button className="btn btn-primary w-full mt-5" onClick={() => onPlan(sel.date)}>Planuj ten dzień →</button>
+              <DayDetail date={sel} d={days.get(sel)} goal={goal} />
+              <button className="btn btn-primary w-full mt-5" onClick={() => onPlan(sel)}>Planuj ten dzień →</button>
             </div>
           ) : (
-            <p className="text-muted text-sm">Wybierz dzień, żeby zobaczyć sen, metryki i treningi - albo zaplanować go godzina po godzinie.</p>
+            <p className="text-muted text-sm">
+              <span className="hidden sm:inline">Najedź na dzień, żeby podejrzeć trening, albo kliknij, żeby</span>
+              <span className="sm:hidden">Dotknij dzień, żeby</span> zobaczyć wszystkie ćwiczenia, sen i metryki - i zaplanować go godzina po godzinie.
+            </p>
           )}
         </aside>
       </div>
+
+      {hover && hover.date !== sel && (
+        <div role="tooltip"
+             className="hidden sm:block fixed z-50 w-[300px] bg-paper border-2 border-ink p-3 shadow-[6px_6px_0_rgb(var(--shadow))] pointer-events-none"
+             style={{ left: hover.x, top: hover.y, transform: hover.below ? undefined : "translateY(-100%)" }}>
+          <DayDetail date={hover.date} d={days.get(hover.date)} goal={goal} compact />
+        </div>
+      )}
     </section>
   );
 }

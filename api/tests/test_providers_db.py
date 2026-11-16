@@ -296,3 +296,18 @@ def test_garmin_library_is_private(client):
         assert db.execute(text("SELECT count(*) FROM garmin_library")).scalar() == 0
     finally:
         db.close()
+
+
+def test_survey_popup_skipped_when_account_has_plan(client):
+    from app.timeutil import local_today
+    _browser_as_owner(client)
+    try:
+        assert client.get("/api/auth/me").json()["survey_done"] is True   # sesja planu z testu wyzej
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM workouts WHERE user_id = :u AND planned AND date >= :d"),
+                         {"u": OWNER, "d": local_today()})
+        assert client.get("/api/auth/me").json()["survey_done"] is False
+        r = client.get("/api/plan/weeks")
+        assert r.status_code == 200 and r.json()["goal"] is None
+    finally:
+        client.cookies.clear()
