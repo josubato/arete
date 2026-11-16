@@ -466,9 +466,9 @@ function DayDetail({ date, d, goal, compact = false }: {
           {a.items && a.items.length > 0 ? (
             <ul className="mt-1.5 text-xs space-y-0.5">
               {(compact ? a.items.slice(0, 6) : a.items).map((it, j) => (
-                <li key={j} className="flex justify-between gap-3">
-                  <span className="truncate">{pl(String(it[0]))}</span>
-                  <span className="font-mono text-muted whitespace-nowrap">
+                <li key={j} className={compact ? "flex justify-between gap-3" : "border-b border-line/60 pb-1"}>
+                  <span className={compact ? "truncate" : "block"}>{pl(String(it[0]))}</span>
+                  <span className={`font-mono text-muted ${compact ? "whitespace-nowrap" : "block"}`}>
                     {it[1]} × {it[2]}{it[3] === "time" ? " s" : ""}{!compact && it[5] ? ` · ${it[5]}` : ""}
                   </span>
                 </li>
