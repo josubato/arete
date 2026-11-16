@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from ..db import by_date
 from ..deps import Principal, current_principal, get_user_db, require_owner, require_service
 from ..models import (BodyMeasurement, CustomWorkout, DailyMetrics, GarminLibrary, ProviderConnection,
-                      ShiftSchedule, ShiftType, SyncState, TrainingSurvey, UserProfile, Workout, WorkoutType)
+                      ShiftSchedule, ShiftType, SyncState, TrainingPlan, TrainingSurvey, UserProfile, Workout,
+                      WorkoutType)
 from ..schemas import (CustomWorkoutIn, CustomWorkoutOut, MeasurementIn,
                        MeasurementOut, MetricsIngest, MetricsOut, ProfileIn, ProfileOut,
                        RecommendationOut, ShiftIn, WorkoutIngest, WorkoutOut)
@@ -246,7 +247,8 @@ def calendar(days: int = 120, ahead: int = 0, db: Session = Depends(get_user_db)
     przyszle dni - zaplanowane treningi z planu i z Kreatora.
     """
     from datetime import timedelta
-    days, ahead = max(1, min(days, 730)), max(0, min(ahead, 180))
+    # w przod do ~1,5 roku - cala droga do celu (np. bieg jesienia przyszlego roku)
+    days, ahead = max(1, min(days, 730)), max(0, min(ahead, 550))
     end = local_today() + timedelta(days=ahead)
     start = local_today() - timedelta(days=days)
 
@@ -275,6 +277,11 @@ def calendar(days: int = 120, ahead: int = 0, db: Session = Depends(get_user_db)
             "planned": bool(w.planned),
         }
         if w.planned:
+            # podglad dnia w kalendarzu: opis sesji i cwiczenia silowe z planu
+            meta = (w.exercises or [{}])[0] if isinstance(w.exercises, list) else {}
+            entry["notes"] = w.notes
+            entry["kind"] = meta.get("plan_kind") if isinstance(meta, dict) else None
+            entry["items"] = meta.get("items") if isinstance(meta, dict) else None
             plans.setdefault(w.date, []).append(entry)
         else:
             acts.setdefault(w.date, []).append(entry)
@@ -354,6 +361,30 @@ def plan_get(db: Session = Depends(get_user_db)):
     """Stan realizacji planu: biezacy tydzien, progresja longow, dni do startu."""
     from ..services.plan_service import plan_status
     return plan_status(db)
+
+
+@router.get("/plan/weeks")
+def plan_weeks(db: Session = Depends(get_user_db)):
+    """Tygodnie planu (faza, opis, kilometry) i cel z profilu - do kalendarza miesiecy."""
+    from ..services import plan_feniks as P
+    # tylko tygodnie aktywnego planu - starsze (np. Silesia) zostaja historia i mylilyby numeracje
+    weeks = db.execute(select(TrainingPlan).where(TrainingPlan.week_start >= P.PLAN_START)
+                       .order_by(TrainingPlan.week_start)).scalars().all()
+    prof = db.execute(select(UserProfile)).scalars().first()
+    goal = None
+    if prof and prof.race_date and prof.race_date >= local_today():
+        goal = {"date": prof.race_date.isoformat(), "distance_km": float(prof.race_distance_km)}
+    # krotki tydzien na start (np. pt-nd przed planem) to tydzien 0 - tak liczy strona Plan
+    first = 0 if weeks and (weeks[0].week_end - weeks[0].week_start).days < 6 else 1
+    return {
+        "weeks": [{"n": i + first, "start": w.week_start.isoformat(), "end": w.week_end.isoformat(),
+                   "phase": w.phase.value if hasattr(w.phase, "value") else str(w.phase),
+                   "desc": w.notes, "total_km": float(w.target_total_km) if w.target_total_km else None,
+                   "long_km": float(w.target_long_run_km) if w.target_long_run_km else None}
+                  for i, w in enumerate(weeks)],
+        "total": len(weeks) - 1 + first,
+        "goal": goal,
+    }
 
 
 @router.get("/plan/push-manifest")

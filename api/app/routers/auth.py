@@ -19,8 +19,9 @@ from ..config import settings
 from ..crypto import decrypt, email_index, encrypt, new_token, normalize_email, token_hash
 from ..db import get_db
 from ..deps import COOKIE, Principal, check_origin, current_principal
-from ..models import AuthSession, AuthToken, ProviderConnection, TrainingSurvey, User
+from ..models import AuthSession, AuthToken, ProviderConnection, TrainingSurvey, User, Workout
 from ..services.user_messages import garmin_error
+from ..timeutil import local_today
 from ..security import (
     RESERVED, USERNAME_RE, client_ip, clear, failures, hash_password, hit, limit_or_429,
     needs_rehash, password_problems, pwned_count, verify_password,
@@ -345,8 +346,13 @@ def _me(db: Session, user: User) -> dict:
         "watch": user.watch,
         "onboarded": user.onboarded_at is not None,
         "member_no": user.member_no,
+        # ankieta zbedna, gdy konto ma juz wlasny plan (np. Feniks) - okienko nie wraca
         "survey_done": db.execute(select(TrainingSurvey.user_id)
-                                  .where(TrainingSurvey.user_id == user.id)).first() is not None,
+                                  .where(TrainingSurvey.user_id == user.id)).first() is not None
+                       or db.execute(select(Workout.id).where(Workout.user_id == user.id,
+                                                              Workout.planned.is_(True),
+                                                              Workout.date >= local_today())
+                                     .limit(1)).first() is not None,
         "created_at": user.created_at.isoformat(),
         "garmin": ({"status": garmin.status, "linked_at": garmin.linked_at.isoformat(),
                     "error": garmin_error(garmin.last_error, user.role), "mode": garmin.mode}
