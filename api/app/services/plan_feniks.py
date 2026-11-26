@@ -19,7 +19,7 @@ Szablon tygodnia od 26.10.2026 (przebudowa 20.10: 3 silownie + 3 biegi, jedna
 sesja dziennie - praca 8-16, nauka LFCS ~2 h, sen od 21:30; przy zmianach
 w grafiku sesje przesuwa sie POST /api/plan/move i /api/plan/swap):
 
-  pon silownia A (nogi) | wt bieg Z2 | sr silownia B (gora) | czw bieg / akcent
+  pon silownia A (nogi) | wt akcent (od 1.12: 4x4 / prog) | sr silownia B (gora) | czw bieg Z2
   | pt silownia C (cale cialo, lzej) | sob dlugi bieg | nd wolne + rozciaganie
 
 Tydzien minimum (ciezki tydzien, nocki): A + B + dlugi bieg + jeden spokojny
@@ -158,7 +158,7 @@ def strength_c(week: int) -> list[tuple]:
 
 # ---------- tabela tygodni ----------
 # (tydzien, poniedzialek, faza, opis, lekki?, tue, thu, sat_long, akcent)
-#  tue/thu/sat: km biegu, akcent: "strides" (wtorek), inny akcent / "test" (czwartek),
+#  tue/thu/sat: km biegu, akcent: klucz ACCENTS (wtorek), "test" (czwartek),
 #  "race10" (test 10 km w sobote zamiast dlugiego) albo None
 # 10.11.2026: od tygodnia 4 wiecej objetosci (plecy spokojne, w maju bylo 55 km/tydz.):
 # jednorazowy skok w tygodniu VOLUME_JUMP (20 -> 26 km), potem ~10% na tydzien;
@@ -172,32 +172,46 @@ WEEK_SPEC = [
     # --- faza 1: baza ---
     (5,  "2026-11-16", "baza", "Przebieżki we wtorek", False, 7, 7, 12, "strides"),
     (6,  "2026-11-23", "baza", "Budowa objętości", False, 8, 8, 13, "strides"),
-    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów", False, 8, 9, 15, "strides"),
+    # 26.11.2026: od tygodnia 7 akcent co tydzien we WTOREK, rotacja interwaly
+    # 4x4 (VO2max, metoda NTNU) <-> prog/tempo; czwartek zostaje spokojnym Z2.
+    # Na start 3x4 (tydz. 7 i 11), od tygodnia 13 pelne 4x4.
+    (7,  "2026-11-30", "baza", "Trap bar z wysokich uchwytów; wtorek: interwały 3×4", False, 8, 9, 15, "vo2_3x4"),
     (8,  "2026-12-07", "baza", "Lżejszy tydzień + test tlenowy", True, 7, 5, 13, "test"),
-    (9,  "2026-12-14", "baza", "Budowa objętości", False, 9, 9, 16, "strides"),
+    (9,  "2026-12-14", "baza", "Budowa objętości; wtorek: próg 3×8", False, 9, 9, 16, "threshold_3x8"),
     (10, "2026-12-21", "baza", "Święta: lżej, kalorie na zero (diet break)", True, 7, 6, 12, None),
-    (11, "2026-12-28", "baza", "Powrót po świętach", False, 9, 9, 16, "strides"),
-    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy", False, 10, 9, 17, "strides"),
-    # --- faza 2: budowa (akcent w czwartek) ---
-    (13, "2027-01-11", "budowa", "Pierwszy akcent tempowy, trap bar z podłogi", False, 9, 9, 17, "tempo_3x8"),
+    (11, "2026-12-28", "baza", "Powrót po świętach; wtorek: interwały 3×4", False, 9, 9, 16, "vo2_3x4"),
+    (12, "2027-01-04", "baza", "Najdłuższy tydzień bazy; wtorek: próg 3×8", False, 10, 9, 17, "threshold_3x8"),
+    # --- faza 2: budowa (akcent we wtorek, rotacja) ---
+    (13, "2027-01-11", "budowa", "Trap bar z podłogi; wtorek: pełne 4×4", False, 9, 9, 17, "vo2_4x4"),
     (14, "2027-01-18", "budowa", "Lżejszy tydzień + test tlenowy", True, 8, 7, 14, "test"),
     (15, "2027-01-25", "budowa", "Dłuższe odcinki tempa", False, 10, 9, 18, "tempo_2x12"),
-    (16, "2027-02-01", "budowa", "Podbiegi — siła biegowa", False, 10, 9, 18, "hills_8"),
+    (16, "2027-02-01", "budowa", "Interwały 4×4", False, 10, 9, 18, "vo2_4x4"),
     (17, "2027-02-08", "budowa", "Klasyczny martwy ciąg, jeśli plecy pozwalają", False, 10, 10, 19, "tempo_3x10"),
     (18, "2027-02-15", "budowa", "Lżejszy tydzień + test tlenowy", True, 8, 8, 15, "test"),
-    (19, "2027-02-22", "budowa", "Pierwszy próg", False, 10, 10, 20, "threshold_4x6"),
+    (19, "2027-02-22", "budowa", "Interwały 4×4 po lżejszym tygodniu", False, 10, 10, 20, "vo2_4x4"),
     (20, "2027-03-01", "budowa", "Szczyt objętości fazy", False, 10, 10, 22, "tempo_2x15"),
     # --- faza 3: sprawdzian ---
-    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3", False, 10, 10, 21, "hills_10"),
+    (21, "2027-03-08", "sprawdzian", "Długi z końcówką w Z3; wtorek: podbiegi", False, 10, 10, 21, "hills_10"),
     (22, "2027-03-15", "sprawdzian", "Lżejszy tydzień + test 10 km w sobotę", True, 7, 5, 0, "race10"),
     (23, "2027-03-22", "sprawdzian", "Najdłuższy bieg planu", False, 10, 10, 23, "threshold_3x10"),
     (24, "2027-03-29", "sprawdzian", "Długi progresywny", False, 10, 10, 19, "progressive_40"),
-    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień", False, 10, 9, 19, "threshold_5x5"),
+    (25, "2027-04-05", "sprawdzian", "Ostatni mocny tydzień: 4×4", False, 10, 9, 19, "vo2_4x4"),
 ]
+
+VO2_NOTE = ("2 km rozgrzewki Z2, {n}×4 min mocno (8/10, da się powiedzieć 2–3 słowa; "
+            "tętno w 2. połowie odcinka 170–182), 3 min truchtu między odcinkami, "
+            "1,5 km wybiegania. Pierwsze 2 min odcinka na odczucie — tętno rośnie z opóźnieniem. "
+            "Po ciężkich nogach w poniedziałek pierwszy odcinek spokojniej; "
+            "ból w klatce, kołatanie albo zawroty = koniec treningu.")
 
 ACCENTS = {
     "strides": ("easy", "Bieg Z2 + 6×20 s przebieżki",
                 "Po biegu 6 przebieżek po 20 s (szybko, luźno, nie sprint), 60 s marszu między."),
+    "vo2_3x4": ("tempo", "Interwały 3×4 min", VO2_NOTE.format(n=3)),
+    "vo2_4x4": ("tempo", "Interwały 4×4 min", VO2_NOTE.format(n=4)),
+    "threshold_3x8": ("tempo", "Próg 3×8 min",
+                      "2 km rozgrzewki Z2, 3×8 min równo ok. 5:35–5:45/km (tętno 160–170), "
+                      "2 min truchtu między, 1,5 km wybiegania."),
     "tempo_3x8": ("tempo", "Tempo 3×8 min Z3",
                   "2 km rozgrzewki Z2, 3×8 min w Z3 (151–166) z 2 min truchtu, 1,5 km wybiegania."),
     "tempo_2x12": ("tempo", "Tempo 2×12 min Z3",
@@ -251,8 +265,8 @@ def _week_sessions(spec: tuple) -> list[tuple]:
                 None, 65, "Martwy ciąg: RIR 3–4, technika przed ciężarem, neutralny kręgosłup. "
                 + GYM_NOTE, strength_a(week, light)))
 
-    # wtorek: bieg Z2 (w bazie z przebiezkami)
-    if accent == "strides":
+    # wtorek: akcent tygodnia (od 26.11 rotacja 4x4 / prog) albo Z2 z przebiezkami
+    if accent in ACCENTS:
         kind, title, note = ACCENTS[accent]
         out.append(_run(day(1), tue, title, note, kind))
     else:
@@ -263,13 +277,10 @@ def _week_sessions(spec: tuple) -> list[tuple]:
                 None, 70, "Wyciskanie pierwsze, przerwa 3 min. " + GYM_NOTE,
                 strength_b(week, light)))
 
-    # czwartek: akcent, test tlenowy albo bieg Z2
+    # czwartek: test tlenowy (lzejszy tydzien) albo spokojny bieg Z2
     if accent == "test":
         out.append((day(3).isoformat(),) + TEST_AEROBIC[:1] + (TEST_AEROBIC[1], thu,
                                                               round(thu * 7.5), TEST_AEROBIC[2]))
-    elif accent in ACCENTS and accent != "strides":
-        kind, title, note = ACCENTS[accent]
-        out.append(_run(day(3), thu, title, note, kind))
     else:
         out.append(_run(day(3), thu))
 

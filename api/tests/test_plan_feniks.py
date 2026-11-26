@@ -113,6 +113,21 @@ def test_deadlift_never_close_to_failure():
         assert "RIR 3" in P.strength_a(w)[0][5]
 
 
+def test_tuesday_accent_rotation_from_december():
+    """Od 1.12: akcent we wtorek, rotacja 4x4 <-> prog/tempo, max jeden akcent w tygodniu."""
+    tempo = [s for s in SESSIONS if s[1] == "tempo" and s[0] >= "2026-11-30"]
+    assert tempo and all(date.fromisoformat(s[0]).weekday() == 1 for s in tempo)
+    per_week = defaultdict(int)
+    for s in tempo:
+        d = date.fromisoformat(s[0])
+        per_week[d - timedelta(days=d.weekday())] += 1
+    assert max(per_week.values()) == 1
+    titles = [s[2] for s in sorted(tempo)]
+    assert titles[0] == "Interwały 3×4 min"
+    assert not any(a.startswith("Interwały") and b.startswith("Interwały")
+                   for a, b in zip(titles, titles[1:]))       # nigdy dwa 4x4 pod rzad
+
+
 def test_day_kind_and_targets():
     rest = Decision(rest_day=True, workout_key="mobility", workout_label="")
     long = Decision(rest_day=False, workout_key="long_run", workout_label="")
